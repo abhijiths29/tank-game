@@ -842,25 +842,44 @@ document.querySelectorAll('#weaponBar [data-weapon]').forEach(b=>b.addEventListe
 W.forEach((o,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' '+o.n;Object.assign(b.style,[{left:'88px',top:'12px'},{left:'164px',top:'105px'},{left:'88px',top:'198px'},{left:'12px',top:'105px'}][i]);b.onclick=()=>{pick(i);b.blur()};$('wheel').append(b)});pick(0);
 $('wb').onclick=()=>{$('wheel').hidden=!$('wheel').hidden;down=false;$('wb').blur()};
 
-let ac,master,noise,eng,engGain,engPulse,engPulseGain,engSub,engSubGain,engNoiseSource,engNoiseGain,engNoiseFilter,engIntakeGain,engIntakeFilter,lastPos=new V(),muted=false,rainSource=null,rainGain=null,rainFilter=null,crashCooldown=0;
+let ac,master,noise,eng,engGain,engPulse,engPulseGain,engSub,engSubGain,engSubFilter,engNoiseSource,engNoiseGain,engNoiseFilter,engIntakeGain,engIntakeFilter,lastPos=new V(),muted=false,rainSource=null,rainGain=null,rainFilter=null,crashCooldown=0;
 function initAudio(){
-  if(ac){ac.resume();return}
-  const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ac=new A();
-  master=ac.createDynamicsCompressor();const out=ac.createGain();out.gain.value=muted?0:.7;master.connect(out);out.connect(ac.destination);master.out=out;
-  noise=ac.createBuffer(1,ac.sampleRate*1.2,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  // diesel jeep engine: a 2 s loop of separate firing strokes (thump + knock), 24 per second at idle
-  const sr=ac.sampleRate,buf=ac.createBuffer(1,sr*2,sr),e=buf.getChannelData(0),cyl=[1,.72,.9,.64];
+  if(ac){
+    if(ac.state==='suspended')ac.resume().catch(()=>{});
+    return;
+  }
+  const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
+  try{ac=new A()}catch{return}
+  if(ac.state==='suspended')ac.resume().catch(()=>{});
+  master=ac.createDynamicsCompressor();const out=ac.createGain();out.gain.value=muted?0:.68;master.connect(out);out.connect(ac.destination);master.out=out;
+  noise=ac.createBuffer(1,ac.sampleRate*1.5,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  // Single realistic heavy diesel tank loop: 2 s of uneven cylinder firing strokes with warm exhaust bark.
+  // (No extra oscillators or air hiss — just one authentic mechanical engine voice.)
+  const sr=ac.sampleRate,buf=ac.createBuffer(1,sr*2,sr),e=buf.getChannelData(0),cyl=[1,.74,.92,.68,.88,.72,.96,.7];
   for(let p=0;p<48;p++){
-    const at=Math.floor(p*sr/24),a=cyl[p%4]*(.9+Math.random()*.2);
-    for(let i=0;i<sr*.06;i++){
-      const x=i/sr,thump=Math.sin(6.283*82*x)*Math.exp(-x/.013),knock=(Math.random()*2-1)*Math.exp(-x/.0045),ring=Math.sin(6.283*1150*x)*Math.exp(-x/.0025);
-      e[(at+i)%e.length]+=a*(thump*.75+knock*.22+ring*.07)*Math.min(1,i/40);
+    const at=Math.floor(p*sr/24),a=cyl[p%cyl.length]*(.92+Math.random()*.16);
+    for(let i=0;i<sr*.068;i++){
+      const x=i/sr;
+      const thump=Math.sin(6.283*76*x)*Math.exp(-x/.015);
+      const body=Math.sin(6.283*152*x)*Math.exp(-x/.009)*0.32;
+      const knock=(Math.random()*2-1)*Math.exp(-x/.0045)*0.22;
+      const clatter=Math.sin(6.283*1040*x)*Math.exp(-x/.0024)*0.06;
+      e[(at+i)%e.length]+=a*(thump*.74+body+knock+clatter)*Math.min(1,i/30);
     }
   }
+  // Soft warm saturation & normalize for authentic diesel punch without harsh clipping
+  let peak=0;
+  for(let i=0;i<e.length;i++){e[i]=Math.tanh(e[i]*1.35);if(Math.abs(e[i])>peak)peak=Math.abs(e[i])}
+  if(peak>0.01){const s=0.92/peak;for(let i=0;i<e.length;i++)e[i]*=s}
+
   const src=ac.createBufferSource();src.buffer=buf;src.loop=true;
-  const tone=ac.createBiquadFilter();tone.type='lowpass';tone.frequency.value=1000;
+  const tone=ac.createBiquadFilter();tone.type='lowpass';tone.frequency.value=620;tone.Q.value=0.9;
   engGain=ac.createGain();engGain.gain.value=0;src.connect(tone);tone.connect(engGain);engGain.connect(master);src.start();
-  eng={src,tone,rev:0,gear:0,shift:0};
+
+  engSub=null;engSubGain=null;engSubFilter=null;
+  engNoiseSource=null;engNoiseGain=null;engNoiseFilter=null;
+
+  eng={src,tone,rev:0,rpm:0,gear:0,shift:0,gain:0};
   // Continuous filtered rain ambience; gain follows weather intensity.
   rainSource=ac.createBufferSource();rainSource.buffer=noise;rainSource.loop=true;rainFilter=ac.createBiquadFilter();rainFilter.type='lowpass';rainFilter.frequency.value=1450;rainGain=ac.createGain();rainGain.gain.value=0;rainSource.connect(rainFilter);rainFilter.connect(rainGain);rainGain.connect(master);rainSource.start()
 }
@@ -888,20 +907,47 @@ function tankCrash(strength=1){
 function engine(dt){
   if(!me)return;
   const on=playing&&!paused&&$('full').hidden;
-  const speed=Math.min(11,me.g.position.distanceTo(lastPos)/(dt||1));lastPos.copy(me.g.position);
-  const load=on?Math.min(1,speed/6.5):0;
-  if(!ac)return;
-  // 4-speed gearbox: revs climb in each gear, then drop with a short lift-off at every upshift
-  eng.rev+=Math.max(-dt*.6,Math.min(dt*.3,load-eng.rev)); // about 3 s from standstill to top gear
-  const x=eng.rev*4;
-  if(eng.gear<3&&x>=eng.gear+1){eng.gear++;eng.shift=.22}
-  while(eng.gear>0&&x<eng.gear-.15)eng.gear--;
+  lastPos.copy(me.g.position);
+  if(!ac||!eng)return;
+  if(ac.state==='suspended'&&on)ac.resume().catch(()=>{});
+
+  // Strictly button-driven revving:
+  // Holding W/S/A/D (or Arrow keys / touch stick) revs & moves through gears.
+  // Releasing all drive buttons immediately settles smoothly back to steady idle.
+  const kFwd=(keys['KeyW']||keys['ArrowUp']?1:0)-(keys['KeyS']||keys['ArrowDown']?1:0);
+  const kTurn=(keys['KeyA']||keys['ArrowLeft']?1:0)-(keys['KeyD']||keys['ArrowRight']?1:0);
+  const sL=sticks&&sticks.l?sticks.l:null;
+  const sActive=!!(sL&&Math.hypot(sL.dx,sL.dy)>6);
+  const driving=on&&(kFwd!==0||kTurn!==0||sActive);
+
+  if(driving){
+    // Brisk smooth climb up through the 4-speed gearbox while holding a drive button
+    eng.rev=Math.min(1,eng.rev+dt*0.42);
+    const x=eng.rev*4;
+    if(eng.gear<3&&x>=eng.gear+0.96){eng.gear++;eng.shift=0.18}
+    while(eng.gear>0&&x<eng.gear-0.2)eng.gear--;
+  }else{
+    // Immediately drop back toward idle when buttons are released
+    eng.rev=Math.max(0,eng.rev-dt*1.25);
+    eng.gear=Math.floor(eng.rev*3.99);
+  }
   eng.shift=Math.max(0,eng.shift-dt);
-  const inGear=Math.max(0,Math.min(1,x-eng.gear)),shifting=eng.shift>0;
-  const rate=shifting?1.15+eng.gear*.08:(eng.gear?1.25+eng.gear*.08:1)+inGear*(eng.gear?.7:.9);
-  const t=ac.currentTime,to=(p,v)=>p.setTargetAtTime(v,t,.05);
-  to(eng.src.playbackRate,rate);to(eng.tone.frequency,1000+(rate-1)*650);
-  to(engGain.gain,on?(.16+(rate-1)*.07)*(shifting?.5:1):0);
+
+  const inGear=Math.max(0,Math.min(1,eng.rev*4-eng.gear));
+  const shifting=driving&&eng.shift>0;
+  const targetRpm=driving
+    ? (shifting ? 0.30+eng.gear*0.12 : Math.min(1,0.32+eng.gear*0.15+inGear*0.48))
+    : 0;
+  eng.rpm+=(targetRpm-(eng.rpm||0))*Math.min(1,dt*(driving?7.5:6.0));
+
+  const rate=0.72+eng.rpm*1.45;
+  const cutoff=540+eng.rpm*1380;
+  const targetGain=on?(0.12+eng.rpm*0.14)*(shifting?0.62:1):0;
+  eng.gain=(eng.gain||0)+(targetGain-(eng.gain||0))*Math.min(1,dt*8.5);
+
+  eng.src.playbackRate.value=rate;
+  eng.tone.frequency.value=cutoff;
+  engGain.gain.value=eng.gain;
 }
 // Shared particle geometry and a soft procedural smoke texture keep combat effects detailed but inexpensive.
 const particleGeo=new THREE.SphereGeometry(1,8,6);
@@ -1188,7 +1234,7 @@ function start(){
   clearLobbyTank();
   lives=3;respawnTimer=0;respawning=false;spawnShieldTimer=0;spawnGhostBlink=0;$('spawnShield').hidden=true;updateLives();
   clearWorldEntities();
-  me=tank(0x59683a,0,0);camYaw=0;manual=false;mouseTarget=null;me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;score=0;wave=1;heat=charge=missileHold=0;_hudTimer=0;_lastInfoText='';_lastHp=-1;missileWasHeld=missileSalvoDone=false;missileLock=null;missileQueue=0;missileQueueTimer=0;missileQueueTarget=null;missileQueueIndex=0;hot=paused=false;$('pause').hidden=true;
+  me=tank(0x59683a,0,0);lastPos.copy(me.g.position);if(eng){eng.rev=0;eng.rpm=0;eng.gear=0;eng.shift=0}camYaw=0;manual=false;mouseTarget=null;me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;score=0;wave=1;heat=charge=missileHold=0;_hudTimer=0;_lastInfoText='';_lastHp=-1;missileWasHeld=missileSalvoDone=false;missileLock=null;missileQueue=0;missileQueueTimer=0;missileQueueTarget=null;missileQueueIndex=0;hot=paused=false;$('pause').hidden=true;
   document.body.classList.remove('in-lobby');
   spawn();playing=true;
   notifyState();
@@ -1230,6 +1276,7 @@ if($('go'))$('go').onclick=()=>{initAudio();start();$('go').blur()};
 const keys={},sticks={},mouse=new THREE.Vector2(),ray=new THREE.Raycaster(),el=R.domElement;
 _on(window,'keydown',e=>{
   if(!playing||e.target?.tagName==='INPUT'||e.target?.tagName==='TEXTAREA')return;
+  if(!ac||ac.state==='suspended')initAudio();
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   keys[e.code]=true;keys[e.key]=true;
   if(e.code==='Comma'&&e.shiftKey)keys['<']=true;
@@ -1247,7 +1294,7 @@ el.addEventListener('contextmenu',e=>e.preventDefault());
 el.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.5,Math.min(2,zoom+Math.sign(e.deltaY)*.1))},{passive:false});
 el.addEventListener('pointermove',e=>{if(!look||look.id!==e.pointerId)return;manual=true;mouseUsed=false;camYaw-=(e.clientX-look.x)*.008;camPitch=Math.max(.2,Math.min(1.35,camPitch+(e.clientY-look.y)*.006));look.x=e.clientX;look.y=e.clientY});
 el.addEventListener('lostpointercapture',e=>{if(look&&look.id===e.pointerId)look=null});
-el.onpointerdown=e=>{$('wheel').hidden=true;if(e.pointerType==='mouse'&&e.button===0){down=true;return}look={id:e.pointerId,x:e.clientX,y:e.clientY};el.setPointerCapture(e.pointerId)};
+el.onpointerdown=e=>{if(!ac||ac.state==='suspended')initAudio();$('wheel').hidden=true;if(e.pointerType==='mouse'&&e.button===0){down=true;return}look={id:e.pointerId,x:e.clientX,y:e.clientY};el.setPointerCapture(e.pointerId)};
 _on(window,'pointermove',e=>{if(e.pointerType==='mouse'&&e.target===el&&!look){mouseUsed=true;mouseMoved=true;mouse.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2)}});
 const release=()=>down=false;_on(window,'pointerup',e=>{if(e.pointerType==='mouse')release()});_on(window,'blur',()=>{release();firing=false;for(const side of ['l','r']){delete sticks[side];const sEl=$('s'+side);const knob=sEl&&sEl.firstChild;if(knob)knob.style.transform=''}});
 for(const side of['l','r']){
