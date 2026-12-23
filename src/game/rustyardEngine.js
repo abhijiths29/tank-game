@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildIllustratedMapCanvases } from './illustratedMap';
 import { createToonGrassField } from './toonGrass';
 
 /**
@@ -114,7 +115,8 @@ const inRice=(x,z)=>RICE.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
 // terrain: hills, bumps and an icy mountain range in the north
 const step=(a,b,v)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t)};
 const BUILDINGS=[{x:-72,z:-48,r:10},{x:78,z:-58,r:10},{x:-130,z:42,r:10},{x:125,z:35,r:10},{x:-48,z:120,r:10},{x:65,z:135,r:10}];
-const baseTerrainH=(x,z)=>4*Math.sin(x*.045)*Math.cos(z*.052)+2.2*Math.sin((x+z)*.083+2)+.22*Math.sin(x*.55)*Math.sin(z*.6)+step(85,200,z)*(20+11*Math.sin(x*.055)*Math.cos(z*.06)+5*Math.sin(x*.13+z*.09));
+// Gently rolling open plains with low scenic snowy ridges far to the north.
+const baseTerrainH=(x,z)=>1.15*Math.sin(x*.022)*Math.cos(z*.025)+0.55*Math.sin((x+z)*.038+2)+0.08*Math.sin(x*.35)*Math.sin(z*.38)+step(130,260,z)*(7+4.2*Math.sin(x*.04)*Math.cos(z*.045)+1.6*Math.sin(x*.09+z*.07));
 // Flatten a broad construction pad beneath every building, blending naturally into the surrounding hillside.
 // river bed carved across the south of the map
 const riverZ=x=>-125+18*Math.sin(x*.02);
@@ -126,8 +128,8 @@ const H0=(x,z)=>{let h=baseTerrainH(x,z);for(const b of BUILDINGS){const d=Math.
 const road=(x,z)=>Math.abs(x-18*Math.sin(z*.035))<4;
 const onDirtRoad=road;
 const offroad=(x,z)=>Math.abs(z+55-25*Math.sin(x*.03))<2.5||Math.abs(x-90-20*Math.sin(z*.05))<2.5||Math.abs(x+100-30*Math.sin(z*.025))<2.5;
-const icy=(x,z)=>z>110+8*Math.sin(x*.08)||H(x,z)>13;
-const tint=(x,z)=>riverDist(x,z)<13?0x6e5f45:inMud(x,z)?(Math.sin(x*1.3)*Math.cos(z*1.1)>0?0x35220f:0x55391f):inRice(x,z)&&!road(x,z)&&!offroad(x,z)?0x3b2a19:icy(x,z)?(H(x,z)>24?0xffffff:0xcfe2ee):road(x,z)?0x9c8158:offroad(x,z)?0x7d6342:H(x,z)>5?0x8a8a5c:H(x,z)<-3?0x55753c:0x6f9446;
+const icy=(x,z)=>z>135+8*Math.sin(x*.08)||H(x,z)>8.5;
+const tint=(x,z)=>riverDist(x,z)<13?0x6e5f45:inMud(x,z)?(Math.sin(x*1.3)*Math.cos(z*1.1)>0?0x35220f:0x55391f):inRice(x,z)&&!road(x,z)&&!offroad(x,z)?0x3b2a19:icy(x,z)?(H(x,z)>10.5?0xffffff:0xcfe2ee):road(x,z)?0x9c8158:offroad(x,z)?0x7d6342:H(x,z)>5?0x8a8a5c:H(x,z)<-2.2?0x55753c:0x6f9446;
 function tex(base,marks,w,h,rep){
   const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.fillStyle=base;g.fillRect(0,0,256,256);
   for(let i=0;i<2600;i++){g.fillStyle=marks[i%marks.length];g.fillRect(rnd(0,256),rnd(0,256),rnd(1,w),rnd(2,h))}
@@ -580,6 +582,57 @@ function addRuinedChurch(x,z,rotation=0){
   scene.add(g);solids.push({x,z,s:1,r:10.5});
 }
 addRuinedChurch(-158,-112,.28);
+
+// Visible low concrete perimeter boundary wall following terrain around all 4 map edges (3 fast InstancedMesh draw calls!)
+(()=>{
+  const edge=HALF-1.8;
+  const segLen=18;
+  const segCount=Math.ceil((edge*2)/segLen);
+  const wallH=2.4,wallThick=1.5;
+  const wallGeo=new THREE.BoxGeometry(segLen+0.6,wallH+1.2,wallThick);
+  const capGeo=new THREE.BoxGeometry(segLen+0.6,0.34,wallThick+0.28);
+  const postGeo=new THREE.BoxGeometry(1.9,wallH+1.8,1.9);
+  const wallMat=new THREE.MeshStandardMaterial({color:0x7f7d72,roughness:0.9,metalness:0.08});
+  const capMat=new THREE.MeshStandardMaterial({color:0xd98a2b,roughness:0.75,metalness:0.12});
+  const postMat=new THREE.MeshStandardMaterial({color:0x56554e,roughness:0.88,metalness:0.1});
+
+  const total=segCount*4;
+  const wallMesh=new THREE.InstancedMesh(wallGeo,wallMat,total);
+  const capMesh=new THREE.InstancedMesh(capGeo,capMat,total);
+  const postMesh=new THREE.InstancedMesh(postGeo,postMat,total);
+  wallMesh.receiveShadow=capMesh.receiveShadow=postMesh.receiveShadow=true;
+
+  const d=new THREE.Object3D();
+  let idx=0;
+  for(let side=0;side<4;side++){
+    const rotY=side<2?0:Math.PI/2;
+    for(let i=0;i<segCount;i++){
+      const along=-edge+(i+0.5)*segLen;
+      const clampedAlong=Math.max(-edge,Math.min(edge,along));
+      const x=side===0?clampedAlong:side===1?clampedAlong:side===2?edge:-edge;
+      const z=side===0?edge:side===1?-edge:clampedAlong;
+      const y=H(x,z);
+      // Main low concrete barrier sunk slightly into ground so no gap shows on slopes
+      d.position.set(x,y+wallH*0.5-0.4,z);
+      d.rotation.set(0,rotY,0);
+      d.scale.set(1,1,1);
+      d.updateMatrix();
+      wallMesh.setMatrixAt(idx,d.matrix);
+      // High-visibility weathered orange-amber top coping rail
+      d.position.set(x,y+wallH+0.18,z);
+      d.updateMatrix();
+      capMesh.setMatrixAt(idx,d.matrix);
+      // Sturdy concrete corner/interval pillar between segments
+      const px=side===0?Math.max(-edge,-edge+i*segLen):side===1?Math.max(-edge,-edge+i*segLen):side===2?edge:-edge;
+      const pz=side===0?edge:side===1?-edge:Math.max(-edge,-edge+i*segLen);
+      d.position.set(px,H(px,pz)+(wallH+0.6)*0.5-0.4,pz);
+      d.updateMatrix();
+      postMesh.setMatrixAt(idx,d.matrix);
+      idx++;
+    }
+  }
+  scene.add(wallMesh,capMesh,postMesh);
+})();
 
 function side(pts,width,color,p){
   const s=new THREE.Shape(pts.map(a=>new THREE.Vector2(...a)));
@@ -1343,47 +1396,284 @@ _on(window,'keydown',e=>{
   } else if(e.code==='KeyP'&&$('pause').hidden) setPause(true);
 });
 
-// Tactical map: cached world detail, zoomed player-centred minimap, waypoint navigation.
-const mc=$('map').getContext('2d'),mp=v=>(v+HALF)/(HALF*2)*260,bg=document.createElement('canvas');bg.width=bg.height=260;
-const bc=bg.getContext('2d');for(let i=0;i<130;i++)for(let j=0;j<130;j++){const x=HALF-(i+.5)*HALF/65,z=HALF-(j+.5)*HALF/65;bc.fillStyle='#'+C.set(tint(x,z)).getHexString();bc.fillRect(i*2,j*2,2,2)}
-for(const o of solids){bc.fillStyle=o.r>1.1?'#aaa99a':'#294a30';bc.fillRect(mp(-o.x)-2,mp(-o.z)-2,4,4)}
-bc.lineCap='round';bc.lineJoin='round';
-const drawRoad=(points,width,color)=>{bc.beginPath();points.forEach((p,i)=>{const x=mp(-p[0]),y=mp(-p[1]);if(i===0)bc.moveTo(x,y);else bc.lineTo(x,y)});bc.strokeStyle=color;bc.lineWidth=width;bc.stroke()};
-const mainRoad=[];for(let z=-HALF;z<=HALF;z+=4)mainRoad.push([18*Math.sin(z*.035),z]);drawRoad(mainRoad,5.2,'rgba(40,34,27,.82)');drawRoad(mainRoad,3.5,'#c0a77a');
-const crossRoads=[Array.from({length:181},(_,i)=>{const x=-HALF+i*5;return[x,-55+25*Math.sin(x*.03)]}),Array.from({length:181},(_,i)=>{const z=-HALF+i*5;return[90+20*Math.sin(z*.05),z]}),Array.from({length:181},(_,i)=>{const z=-HALF+i*5;return[-100-30*Math.sin(z*.025),z]})];for(const path of crossRoads){drawRoad(path,3.8,'rgba(40,34,27,.78)');drawRoad(path,2.4,'#a78d65')}
+// Illustrated 3D-relief tactical map built directly from the REAL world terrain, river, roads, trees, and buildings.
+const mapAssets=buildIllustratedMapCanvases({
+  HALF,
+  H,
+  riverDist,
+  riverY,
+  inMud,
+  inRice,
+  icy,
+  road,
+  offroad,
+  trees,
+  rocks,
+  buildings:BUILDINGS,
+  size:768,
+});
+const {baseCanvas:mapBase,labelCanvas:mapLabeled,size:MAP_RES,toMapX,toMapY,labels:MAP_LABELS}=mapAssets;
+const mc=$('map').getContext('2d');
 let waypoint=null,navigating=false;
-function worldToLocal(x,z,center,range,size){return {x:size/2+(x-center.x)/range*size,y:size/2+(z-center.z)/range*size}}
-function drawPin(ctx,x,y,size){ctx.save();ctx.shadowColor='#ff4d45';ctx.shadowBlur=size*.035;ctx.fillStyle='#ff5148';ctx.strokeStyle='#fff4df';ctx.lineWidth=Math.max(1.5,size*.004);ctx.beginPath();ctx.arc(x,y,size*.018,Math.PI,0);ctx.lineTo(x,y+size*.035);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y-size*.002,size*.005,0,Math.PI*2);ctx.fill();ctx.restore()}
-function drawPlayer(ctx,x,y,angle,size){ctx.save();ctx.translate(x,y);ctx.rotate(-angle);ctx.shadowColor='#fff4c4';ctx.shadowBlur=size*.025;ctx.fillStyle='#fff4c4';ctx.strokeStyle='#14201b';ctx.lineWidth=size*.006;ctx.beginPath();ctx.moveTo(0,-size*.025);ctx.lineTo(size*.018,size*.022);ctx.lineTo(0,size*.012);ctx.lineTo(-size*.018,size*.022);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore()}
+let mapZoom=1,mapPanX=0,mapPanY=0,mapDrag=null,mapDragged=false;
+
+function clampMapPan(){
+  const maxOffset=Math.max(0,(MAP_RES-MAP_RES/mapZoom)*0.5);
+  mapPanX=Math.max(-maxOffset,Math.min(maxOffset,mapPanX));
+  mapPanY=Math.max(-maxOffset,Math.min(maxOffset,mapPanY));
+}
+function getMapView(){
+  const view=MAP_RES/mapZoom;
+  const sx=Math.max(0,Math.min(MAP_RES-view,MAP_RES*0.5-view*0.5+mapPanX));
+  const sy=Math.max(0,Math.min(MAP_RES-view,MAP_RES*0.5-view*0.5+mapPanY));
+  return{sx,sy,view};
+}
+function canvasToWorld(canvas,clientX,clientY){
+  const r=canvas.getBoundingClientRect();
+  const nx=(clientX-r.left)/Math.max(1,r.width);
+  const ny=(clientY-r.top)/Math.max(1,r.height);
+  const {sx,sy,view}=getMapView();
+  const mx=sx+nx*view;
+  const my=sy+ny*view;
+  const wx=HALF-(mx/MAP_RES)*(HALF*2);
+  const wz=HALF-(my/MAP_RES)*(HALF*2);
+  return{x:Math.max(-HALF,Math.min(HALF,wx)),z:Math.max(-HALF,Math.min(HALF,wz))};
+}
+function nearestRegion(wx,wz){
+  let best=null,bestD=140;
+  for(const l of MAP_LABELS){
+    const d=Math.hypot(wx-l.x,wz-l.z);
+    if(d<bestD){bestD=d;best=l.text}
+  }
+  return best||'OPEN FIELD';
+}
+function drawPin(ctx,x,y,scale=1){
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.fillStyle='rgba(0,0,0,.35)';
+  ctx.beginPath();ctx.ellipse(0,2,7*scale,3.2*scale,0,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='#f03e32';
+  ctx.strokeStyle='#fff7e6';
+  ctx.lineWidth=Math.max(1.5,2*scale);
+  ctx.beginPath();
+  ctx.arc(0,-12*scale,7.5*scale,Math.PI*0.85,Math.PI*0.15,false);
+  ctx.lineTo(0,0);
+  ctx.closePath();
+  ctx.fill();ctx.stroke();
+  ctx.fillStyle='#fff';
+  ctx.beginPath();ctx.arc(0,-12*scale,2.8*scale,0,Math.PI*2);ctx.fill();
+  ctx.restore();
+}
+function drawPlayer(ctx,x,y,angle,size,showCone=false){
+  ctx.save();
+  ctx.translate(x,y);
+  // Map has +Z (North) up and +X (West) left, matching world angle orientation
+  ctx.rotate(-angle);
+  if(showCone){
+    const cone=ctx.createRadialGradient(0,0,2,0,0,size*0.36);
+    cone.addColorStop(0,'rgba(255,244,196,.34)');
+    cone.addColorStop(1,'rgba(255,244,196,0)');
+    ctx.fillStyle=cone;
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.arc(0,0,size*0.36,-Math.PI/2-0.46,-Math.PI/2+0.46);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=4;
+  ctx.fillStyle='#fff6d2';ctx.strokeStyle='#1d1a14';ctx.lineWidth=Math.max(1.6,size*0.008);
+  ctx.beginPath();
+  ctx.moveTo(0,-size*0.032);
+  ctx.lineTo(size*0.022,size*0.024);
+  ctx.lineTo(0,size*0.012);
+  ctx.lineTo(-size*0.022,size*0.024);
+  ctx.closePath();
+  ctx.fill();ctx.stroke();
+  ctx.restore();
+}
 function minimap(){
- const size=260,cx=130,cy=130,r=126,p=me?me.g.position:{x:0,z:0},range=145;
- mc.clearRect(0,0,size,size);mc.save();mc.beginPath();mc.roundRect(2,2,256,256,20);mc.clip();
- const tl={x:p.x-range,z:p.z-range},br={x:p.x+range,z:p.z+range};
- mc.drawImage(bg,mp(-(p.x+range)),mp(-(p.z+range)),260*(range*2)/(HALF*2),260*(range*2)/(HALF*2),0,0,size,size);
- // Repaint local ground crop using the world-space source rectangle.
- mc.fillStyle='rgba(8,18,16,.12)';mc.fillRect(0,0,size,size);
- for(const f of foes)if(f.seen>0||f.g.position.distanceTo(p)<55){const q=worldToLocal(f.g.position.x,f.g.position.z,p,range,size);mc.fillStyle='rgba(255,60,45,.22)';mc.beginPath();mc.arc(q.x,q.y,9,0,Math.PI*2);mc.fill();mc.fillStyle='#ff5148';mc.beginPath();mc.arc(q.x,q.y,4,0,Math.PI*2);mc.fill()}
- if(waypoint){const q=worldToLocal(waypoint.x,waypoint.z,p,range,size);if(q.x>-10&&q.x<size+10&&q.y>-10&&q.y<size+10)drawPin(mc,q.x,q.y,size);}
- if(navigating&&waypoint){const q=worldToLocal(waypoint.x,waypoint.z,p,range,size);mc.strokeStyle='#ffd16a';mc.lineWidth=2;mc.setLineDash([5,4]);mc.beginPath();mc.moveTo(130,130);mc.lineTo(q.x,q.y);mc.stroke();mc.setLineDash([])}
- drawPlayer(mc,cx,cy,me?me.a:0,size);mc.restore();mc.strokeStyle='rgba(190,218,190,.8)';mc.lineWidth=2;mc.strokeRect(1,1,258,258);
- mc.fillStyle='#e8eee5';mc.font='bold 11px Inter';mc.textAlign='center';mc.fillText('N',130,15);
+  const size=260,cx=size/2,cy=size/2,p=me?me.g.position:{x:0,z:0},range=145;
+  const px=toMapX(p.x),py=toMapY(p.z);
+  const srcSpan=(range*2/(HALF*2))*MAP_RES;
+  mc.clearRect(0,0,size,size);
+  mc.save();
+  mc.beginPath();
+  mc.arc(cx,cy,cx-3,0,Math.PI*2);
+  mc.clip();
+  // Base warm background behind map edge
+  mc.fillStyle='#5c88a8';
+  mc.fillRect(0,0,size,size);
+  mc.drawImage(mapBase,px-srcSpan/2,py-srcSpan/2,srcSpan,srcSpan,0,0,size,size);
+  // Subtle compass ring lines
+  mc.strokeStyle='rgba(255,248,226,.18)';
+  mc.lineWidth=1;
+  mc.beginPath();mc.arc(cx,cy,66,0,Math.PI*2);mc.stroke();
+
+  const localX=(wx)=>cx+(px-toMapX(wx))*-(size/srcSpan);
+  const localY=(wz)=>cy+(py-toMapY(wz))*-(size/srcSpan);
+  // Waypoint route line
+  if(waypoint){
+    const qx=localX(waypoint.x),qy=localY(waypoint.z);
+    if(navigating){
+      mc.save();mc.strokeStyle='#ffd454';mc.lineWidth=3;mc.setLineDash([7,5]);
+      mc.beginPath();mc.moveTo(cx,cy);mc.lineTo(qx,qy);mc.stroke();mc.restore();
+    }
+    const dx=qx-cx,dy=qy-cy,dist=Math.hypot(dx,dy),edge=cx-16;
+    if(dist>edge){
+      const k=edge/dist;
+      drawPin(mc,cx+dx*k,cy+dy*k,0.82);
+    }else{
+      drawPin(mc,qx,qy,0.92);
+    }
+  }
+  // Live enemies
+  for(const f of foes){
+    if(f.seen>0||f.g.position.distanceTo(p)<70){
+      const qx=localX(f.g.position.x),qy=localY(f.g.position.z);
+      mc.fillStyle='rgba(240,62,50,.32)';mc.beginPath();mc.arc(qx,qy,10,0,Math.PI*2);mc.fill();
+      mc.fillStyle='#ff4c40';mc.strokeStyle='#fff4e0';mc.lineWidth=1.5;
+      mc.beginPath();mc.arc(qx,qy,4.6,0,Math.PI*2);mc.fill();mc.stroke();
+    }
+  }
+  drawPlayer(mc,cx,cy,me?me.a:0,size*1.12,true);
+  mc.restore();
+  // Gold-rimmed vintage compass bezel + crisp N pill
+  mc.strokeStyle='rgba(232,212,162,.95)';mc.lineWidth=3;
+  mc.beginPath();mc.arc(cx,cy,cx-2,0,Math.PI*2);mc.stroke();
+  mc.fillStyle='#241f18';mc.strokeStyle='#e8d4a2';mc.lineWidth=1.5;
+  mc.beginPath();mc.roundRect(cx-12,2,24,18,6);mc.fill();mc.stroke();
+  mc.fillStyle='#f8e8b8';mc.font='800 12px Barlow Condensed, Inter, sans-serif';mc.textAlign='center';mc.textBaseline='middle';
+  mc.fillText('N',cx,11.5);
 }
 function fullMap(){
- const canvas=$('mapLarge'),c=canvas.getContext('2d'),size=700;c.clearRect(0,0,size,size);c.drawImage(bg,0,0,size,size);
- // tactical grid and edge markers
- c.save();c.strokeStyle='rgba(220,237,220,.13)';c.lineWidth=1;for(let i=1;i<10;i++){c.beginPath();c.moveTo(i*size/10,0);c.lineTo(i*size/10,size);c.moveTo(0,i*size/10);c.lineTo(size,i*size/10);c.stroke()}c.restore();
- const p=me?me.g.position:{x:0,z:0};
- for(const f of foes)if(f.seen>0||f.g.position.distanceTo(p)<55){const x=mp(-f.g.position.x)*size/260,y=mp(-f.g.position.z)*size/260;c.fillStyle='#ff5148';c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill()}
- if(waypoint){const x=mp(-waypoint.x)*size/260,y=mp(-waypoint.z)*size/260;if(navigating){c.strokeStyle='#ffd16a';c.lineWidth=4;c.setLineDash([12,9]);c.beginPath();c.moveTo(mp(-p.x)*size/260,mp(-p.z)*size/260);c.lineTo(x,y);c.stroke();c.setLineDash([])}drawPin(c,x,y,size)}
- const px=mp(-p.x)*size/260,py=mp(-p.z)*size/260;drawPlayer(c,px,py,me?me.a:0,size);
- c.fillStyle='#f0e9d8';c.font='bold 16px Inter';c.textAlign='left';c.fillText('N ↑',18,28);c.textAlign='right';c.fillText('RUSTYARD / FIELD GRID',size-18,size-18);
+  const canvas=$('mapLarge'),c=canvas.getContext('2d'),size=700;
+  const {sx,sy,view}=getMapView();
+  const toScreenX=(wx)=>((toMapX(wx)-sx)/view)*size;
+  const toScreenY=(wz)=>((toMapY(wz)-sy)/view)*size;
+
+  c.clearRect(0,0,size,size);
+  c.fillStyle='#68a8c9';
+  c.fillRect(0,0,size,size);
+  c.drawImage(mapLabeled,sx,sy,view,view,0,0,size,size);
+
+  // Subtle parchment cartographic grid overlay
+  c.save();
+  c.strokeStyle='rgba(54,46,32,.14)';
+  c.lineWidth=1;
+  for(let wx=-400;wx<=400;wx+=100){
+    const x=toScreenX(wx);
+    c.beginPath();c.moveTo(x,0);c.lineTo(x,size);c.stroke();
+  }
+  for(let wz=-400;wz<=400;wz+=100){
+    const y=toScreenY(wz);
+    c.beginPath();c.moveTo(0,y);c.lineTo(size,y);c.stroke();
+  }
+  c.restore();
+
+  const p=me?me.g.position:{x:0,z:0};
+  const px=toScreenX(p.x),py=toScreenY(p.z);
+
+  // Waypoint route & animated pin
+  if(waypoint){
+    const wx=toScreenX(waypoint.x),wy=toScreenY(waypoint.z);
+    c.save();
+    c.strokeStyle='#2a2216';c.lineWidth=6;c.setLineDash([12,9]);
+    c.beginPath();c.moveTo(px,py);c.lineTo(wx,wy);c.stroke();
+    c.strokeStyle='#ffd454';c.lineWidth=3.5;c.setLineDash([12,9]);
+    c.beginPath();c.moveTo(px,py);c.lineTo(wx,wy);c.stroke();
+    c.restore();
+    drawPin(c,wx,wy,1.45);
+  }
+
+  // Live enemies
+  for(const f of foes){
+    if(f.seen>0||f.g.position.distanceTo(p)<95){
+      const fx=toScreenX(f.g.position.x),fy=toScreenY(f.g.position.z);
+      c.fillStyle='rgba(240,62,50,.28)';c.beginPath();c.arc(fx,fy,13,0,Math.PI*2);c.fill();
+      c.fillStyle='#ff4c40';c.strokeStyle='#fff4df';c.lineWidth=2;
+      c.beginPath();c.arc(fx,fy,6,0,Math.PI*2);c.fill();c.stroke();
+    }
+  }
+
+  drawPlayer(c,px,py,me?me.a:0,size*0.72,true);
+
+  // Crisp compass rose badge top-left
+  c.save();
+  c.translate(42,42);
+  c.fillStyle='rgba(28,24,18,.78)';c.strokeStyle='#e8d4a2';c.lineWidth=2;
+  c.beginPath();c.arc(0,0,24,0,Math.PI*2);c.fill();c.stroke();
+  c.fillStyle='#f8e8b8';c.font='900 13px Barlow Condensed, Inter, sans-serif';c.textAlign='center';c.textBaseline='middle';
+  c.fillText('N',0,-12);
+  c.fillStyle='#e86f34';
+  c.beginPath();c.moveTo(0,-6);c.lineTo(5,6);c.lineTo(0,3);c.lineTo(-5,6);c.closePath();c.fill();
+  c.restore();
+
+  if($('mapZoomLabel'))$('mapZoomLabel').textContent=mapZoom.toFixed(1)+'×';
 }
-function openMap(){fullMap();$('mapPanel').hidden=false;down=false;for(const k in sticks)delete sticks[k]}
-$('map').onclick=openMap;$('openNavMap').onclick=openMap;$('closeMap').onclick=$('closeMap2').onclick=()=>$('mapPanel').hidden=true;
+function openMap(){
+  fullMap();
+  $('mapPanel').hidden=false;
+  down=false;
+  for(const k in sticks)delete sticks[k];
+}
+$('map').onclick=openMap;
+$('openNavMap').onclick=openMap;
+$('closeMap').onclick=$('closeMap2').onclick=()=>$('mapPanel').hidden=true;
 $('cancelNav').onclick=()=>{if(navigating){navigating=false;if(me)me.vel=0}else waypoint=null;fullMap();updateCompass()};
-$('mapLarge').onclick=e=>{const r=e.currentTarget.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*700,y=(e.clientY-r.top)/r.height*700;waypoint={x:-(x/700*HALF*2-HALF),z:-(y/700*HALF*2-HALF)};navigating=false;fullMap()};
 $('navigate').onclick=()=>{if(waypoint){navigating=true;$('mapPanel').hidden=true}};
-$('clearPin').onclick=()=>{waypoint=null;navigating=false;fullMap()};
+$('clearPin').onclick=()=>{waypoint=null;navigating=false;fullMap();updateCompass()};
+
+// Interactive pan, zoom, hover coords, and click-to-pin on #mapLarge
+const mapLargeEl=$('mapLarge');
+mapLargeEl.style.cursor='crosshair';
+mapLargeEl.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const prevZoom=mapZoom;
+  mapZoom=Math.max(1,Math.min(4,mapZoom*(e.deltaY<0?1.22:0.82)));
+  if(mapZoom!==prevZoom){clampMapPan();fullMap()}
+},{passive:false});
+mapLargeEl.addEventListener('pointerdown',e=>{
+  mapDrag={id:e.pointerId,x:e.clientX,y:e.clientY,panX:mapPanX,panY:mapPanY};
+  mapDragged=false;
+  try{mapLargeEl.setPointerCapture(e.pointerId)}catch{}
+});
+mapLargeEl.addEventListener('pointermove',e=>{
+  const world=canvasToWorld(mapLargeEl,e.clientX,e.clientY);
+  if($('mapCoords')){
+    const p=me?me.g.position:{x:0,z:0};
+    const dist=Math.round(Math.hypot(world.x-p.x,world.z-p.z));
+    $('mapCoords').textContent=`${nearestRegion(world.x,world.z)} · ${dist}m away`;
+  }
+  if(!mapDrag||mapDrag.id!==e.pointerId)return;
+  const dx=e.clientX-mapDrag.x,dy=e.clientY-mapDrag.y;
+  if(Math.hypot(dx,dy)>5)mapDragged=true;
+  if(mapDragged&&mapZoom>1){
+    const r=mapLargeEl.getBoundingClientRect();
+    const scale=(MAP_RES/mapZoom)/Math.max(1,r.width);
+    mapPanX=mapDrag.panX-dx*scale;
+    mapPanY=mapDrag.panY-dy*scale;
+    clampMapPan();
+    mapLargeEl.style.cursor='grabbing';
+    fullMap();
+  }
+});
+const endMapDrag=e=>{
+  if(!mapDrag||(e&&mapDrag.id!==e.pointerId))return;
+  const wasDrag=mapDragged;
+  mapDrag=null;
+  mapLargeEl.style.cursor=mapZoom>1?'grab':'crosshair';
+  if(!wasDrag&&e&&e.type==='pointerup'){
+    waypoint=canvasToWorld(mapLargeEl,e.clientX,e.clientY);
+    navigating=false;
+    fullMap();
+    updateCompass();
+  }
+};
+mapLargeEl.addEventListener('pointerup',endMapDrag);
+mapLargeEl.addEventListener('pointercancel',endMapDrag);
+if($('mapZoomIn'))$('mapZoomIn').onclick=()=>{mapZoom=Math.min(4,mapZoom*1.3);clampMapPan();fullMap()};
+if($('mapZoomOut'))$('mapZoomOut').onclick=()=>{mapZoom=Math.max(1,mapZoom/1.3);clampMapPan();fullMap()};
+if($('mapZoomReset'))$('mapZoomReset').onclick=()=>{mapZoom=1;mapPanX=0;mapPanY=0;fullMap()};
 function updateCompass(){
  if(!me)return;
  const deg=((me.a*180/Math.PI)%360+360)%360;
@@ -1598,6 +1888,7 @@ function update(dt){
       const li=$('life').firstChild;li.style.width=hp+'%';li.style.background=hp>50?'#5fbf4a':hp>25?'#e0a82e':'#d93a2a';$('life').lastChild.textContent='Armor '+hp;
     }
     minimap();updateCompass();
+    if(!$('mapPanel').hidden)fullMap();
   }
   for(const f of foes){const r=Math.max(.01,f.hp/100);if(f._barR!==r){f._barR=r;f.bar.scale.x=3*r;f.bar.center.x=.5/r}}
 }

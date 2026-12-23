@@ -285,15 +285,31 @@ export default function RustyardGame() {
       <div id="mapPanel" hidden>
         <div id="mapCard">
           <div id="mapHead">
-            <span>TACTICAL MAP / NAVIGATION</span>
-            <button id="closeMap" type="button">
-              ✕
-            </button>
+            <span>RUSTYARD RELIEF MAP</span>
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <span id="mapCoords" style={{ fontSize: "0.7rem", color: "#e8d8a8", marginRight: 6 }}>
+                OPEN FIELD · 0m away
+              </span>
+              <button id="mapZoomOut" type="button" title="Zoom out" style={{ padding: "4px 10px" }}>
+                −
+              </button>
+              <span id="mapZoomLabel" style={{ fontSize: "0.72rem", minWidth: 34, textAlign: "center", color: "#f6ecd2" }}>
+                1.0×
+              </span>
+              <button id="mapZoomIn" type="button" title="Zoom in" style={{ padding: "4px 10px" }}>
+                +
+              </button>
+              <button id="mapZoomReset" type="button" title="Reset view" style={{ padding: "4px 10px" }}>
+                1:1
+              </button>
+              <button id="closeMap" type="button">
+                ✕
+              </button>
+            </div>
           </div>
           <canvas id="mapLarge" width={700} height={700} />
           <div id="mapHint">
-            Click or tap the map to place a waypoint. Select NAVIGATE to drive
-            toward it. Click again to move the pin.
+            Click to drop a waypoint pin · Scroll to zoom · Drag when zoomed to pan · Press NAVIGATE to autopilot.
           </div>
           <div id="mapActions">
             <button id="navigate" type="button">
