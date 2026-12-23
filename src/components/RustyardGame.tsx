@@ -2,26 +2,28 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import GameLobby, {
+  DEFAULT_WEAPONS,
   type LastBattleSummary,
   type TurretControlMode,
-  type WeaponSpec,
   type WeatherPreference,
 } from "@/components/GameLobby";
+import LoadingScreen from "@/components/LoadingScreen";
+import { mountHangarScene } from "@/game/hangarScene";
 import { mountRustyardGame } from "@/game/rustyardEngine";
 
+type AppPhase = "lobby" | "loading" | "playing";
+
+interface HangarApi {
+  resetView: () => void;
+  destroy: () => void;
+}
+
 interface EngineApi {
-  startGame: (opts?: {
-    weaponIndex?: number;
-    turretControl?: TurretControlMode;
-    weather?: WeatherPreference;
-  }) => void;
-  returnToLobby: () => void;
+  destroy: () => void;
+  toggleSound: () => void;
   setWeapon: (index: number) => void;
   setWeatherPreference: (mode: WeatherPreference) => void;
   setTurretControl: (mode: TurretControlMode) => void;
-  toggleSound: () => void;
-  getWeapons: () => WeaponSpec[];
-  destroy: () => void;
 }
 
 interface EngineState {
@@ -40,25 +42,27 @@ const STORAGE_BEST_WAVE = "rustyard.bestWave";
 
 export default function RustyardGame() {
   const hostRef = useRef<HTMLDivElement>(null);
+  const hangarRef = useRef<HangarApi | null>(null);
   const engineRef = useRef<EngineApi | null>(null);
   const bestScoreRef = useRef(0);
   const bestWaveRef = useRef(0);
 
+  const [phase, setPhase] = useState<AppPhase>("lobby");
   const [callsign, setCallsign] = useState("PILOT-01");
   const [bestScore, setBestScore] = useState(0);
   const [bestWave, setBestWave] = useState(0);
-  const [weapons, setWeapons] = useState<WeaponSpec[]>([]);
+  const [selectedWeapon, setSelectedWeapon] = useState(0);
+  const [weatherPref, setWeatherPref] = useState<WeatherPreference>("AUTO");
+  const [turretControl, setTurretControl] = useState<TurretControlMode>("keyboard");
+  const [muted, setMuted] = useState(false);
   const [lastBattle, setLastBattle] = useState<LastBattleSummary | null>(null);
-  const [engineState, setEngineState] = useState<EngineState>({
-    playing: false,
-    paused: false,
-    muted: false,
-    turretControl: "keyboard",
-    weatherMode: "SUNNY",
-    weatherPref: "AUTO",
-    weaponIndex: 0,
+  const [loadState, setLoadState] = useState({
+    progress: 0,
+    stage: "Preparing deployment...",
+    detail: "",
   });
 
+  // Load saved records & callsign
   useEffect(() => {
     try {
       const savedName = window.localStorage.getItem(STORAGE_CALLSIGN);
@@ -74,21 +78,75 @@ export default function RustyardGame() {
         setBestWave(savedWave);
       }
     } catch {
-      // Ignore storage access errors in restricted browsers.
+      // ignore storage restrictions
     }
   }, []);
 
+  // Keep body.in-lobby synced so legacy HUD stays cleanly hidden outside active battle
   useEffect(() => {
+    if (phase === "playing") {
+      document.body.classList.remove("in-lobby");
+    } else {
+      document.body.classList.add("in-lobby");
+    }
+  }, [phase]);
+
+  // Mount the lightweight interactive 3D hangar turntable while in the lobby
+  useEffect(() => {
+    if (phase !== "lobby") return;
     const host = hostRef.current;
     if (!host) return;
-    document.body.classList.add("in-lobby");
+
+    const api = mountHangarScene(host);
+    hangarRef.current = api;
+
+    return () => {
+      hangarRef.current = null;
+      api.destroy();
+    };
+  }, [phase]);
+
+  // Mount the battle engine when leaving the lobby ("loading" -> "playing") and keep it alive
+  // until the player returns to "lobby" (or unmounts).
+  const battleActive = phase === "loading" || phase === "playing";
+  useEffect(() => {
+    if (!battleActive) return;
+    const host = hostRef.current;
+    if (!host) return;
 
     const controller = new AbortController();
-    let mountedApi: EngineApi | null = null;
+    let mountedEngine: EngineApi | null = null;
+    let launchTimer: number | null = null;
+
+    setLoadState({
+      progress: 4,
+      stage: "Initializing battlefield engine...",
+      detail: "Starting asset pipeline",
+    });
 
     mountRustyardGame(host, controller.signal, {
+      initialOptions: {
+        weaponIndex: selectedWeapon,
+        turretControl,
+        weather: weatherPref,
+        muted,
+      },
+      onProgress: (info: { progress: number; stage: string; detail?: string }) => {
+        if (controller.signal.aborted) return;
+        setLoadState({
+          progress: info.progress,
+          stage: info.stage,
+          detail: info.detail || "",
+        });
+      },
       onStateChange: (next: EngineState) => {
-        setEngineState(next);
+        setMuted(next.muted);
+        setSelectedWeapon(next.weaponIndex);
+        setTurretControl(next.turretControl);
+        setWeatherPref(next.weatherPref);
+      },
+      onReturnToLobby: () => {
+        setPhase("lobby");
       },
       onGameOver: ({ wave, score }: { wave: number; score: number }) => {
         const isNewBest = score > bestScoreRef.current;
@@ -111,30 +169,37 @@ export default function RustyardGame() {
           }
         }
         setLastBattle({ wave, score, isNewBest });
+        setPhase("lobby");
       },
     })
       .then((api) => {
-        if (!api) return;
-        if (controller.signal.aborted) {
-          api.destroy();
+        if (!api || controller.signal.aborted) {
+          api?.destroy();
           return;
         }
-        mountedApi = api as EngineApi;
-        engineRef.current = mountedApi;
-        setWeapons(mountedApi.getWeapons());
+        mountedEngine = api as EngineApi;
+        engineRef.current = mountedEngine;
+        // Brief pause at 100% so the completed loading bar feels crisp and intentional
+        launchTimer = window.setTimeout(() => {
+          if (!controller.signal.aborted) setPhase("playing");
+        }, 280);
       })
       .catch((err) => {
         if (err?.name !== "AbortError") {
-          console.error("Failed to start Rustyard Tanks:", err);
+          console.error("Failed to load Rustyard Tanks:", err);
+          setPhase("lobby");
         }
       });
 
     return () => {
+      if (launchTimer !== null) window.clearTimeout(launchTimer);
       controller.abort();
-      engineRef.current = null;
-      mountedApi?.destroy();
+      if (engineRef.current === mountedEngine) engineRef.current = null;
+      mountedEngine?.destroy();
     };
-  }, []);
+    // Intentionally keyed on battleActive so transitioning "loading" -> "playing" keeps the engine mounted.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [battleActive]);
 
   const handleCallsignChange = useCallback((value: string) => {
     const cleaned = value.toUpperCase().replace(/[^A-Z0-9 _-]/g, "");
@@ -146,37 +211,22 @@ export default function RustyardGame() {
     }
   }, []);
 
-  const handleSelectWeapon = useCallback((index: number) => {
-    setEngineState((prev) => ({ ...prev, weaponIndex: index }));
-    engineRef.current?.setWeapon(index);
-  }, []);
-
-  const handleSelectWeather = useCallback((mode: WeatherPreference) => {
-    setEngineState((prev) => ({
-      ...prev,
-      weatherPref: mode,
-      weatherMode: mode === "AUTO" ? prev.weatherMode : mode,
-    }));
-    engineRef.current?.setWeatherPreference(mode);
-  }, []);
-
-  const handleSelectTurretControl = useCallback((mode: TurretControlMode) => {
-    setEngineState((prev) => ({ ...prev, turretControl: mode }));
-    engineRef.current?.setTurretControl(mode);
-  }, []);
-
   const handleToggleSound = useCallback(() => {
-    engineRef.current?.toggleSound();
+    if (engineRef.current) {
+      engineRef.current.toggleSound();
+    } else {
+      setMuted((prev) => !prev);
+    }
   }, []);
 
-  const handleDeploy = useCallback(() => {
+  const handleResetCamera = useCallback(() => {
+    hangarRef.current?.resetView();
+  }, []);
+
+  const handleStartBattle = useCallback(() => {
     setLastBattle(null);
-    engineRef.current?.startGame({
-      weaponIndex: engineState.weaponIndex,
-      turretControl: engineState.turretControl,
-      weather: engineState.weatherPref,
-    });
-  }, [engineState.turretControl, engineState.weaponIndex, engineState.weatherPref]);
+    setPhase("loading");
+  }, []);
 
   const handleResetRecords = useCallback(() => {
     bestScoreRef.current = 0;
@@ -192,6 +242,9 @@ export default function RustyardGame() {
     }
   }, []);
 
+  const activeWeapon =
+    DEFAULT_WEAPONS.find((w) => w.index === selectedWeapon) ?? DEFAULT_WEAPONS[0];
+
   return (
     <>
       <div
@@ -200,6 +253,7 @@ export default function RustyardGame() {
         style={{ position: "fixed", inset: 0, zIndex: 0 }}
       />
 
+      {/* Active gameplay HUD (hidden cleanly outside phase === "playing" via body.in-lobby) */}
       <div id="info" className="p" />
       <canvas id="map" width={260} height={260} title="Open tactical map" />
 
@@ -431,25 +485,36 @@ export default function RustyardGame() {
 
       <div id="flash" />
 
-      {!engineState.playing && (
+      {phase === "lobby" && (
         <GameLobby
           callsign={callsign}
           onCallsignChange={handleCallsignChange}
           bestScore={bestScore}
           bestWave={bestWave}
-          weapons={weapons}
-          selectedWeapon={engineState.weaponIndex}
-          onSelectWeapon={handleSelectWeapon}
-          weatherPref={engineState.weatherPref}
-          liveWeather={engineState.weatherMode}
-          onSelectWeather={handleSelectWeather}
-          turretControl={engineState.turretControl}
-          onSelectTurretControl={handleSelectTurretControl}
-          muted={engineState.muted}
+          weapons={DEFAULT_WEAPONS}
+          selectedWeapon={selectedWeapon}
+          onSelectWeapon={setSelectedWeapon}
+          weatherPref={weatherPref}
+          onSelectWeather={setWeatherPref}
+          turretControl={turretControl}
+          onSelectTurretControl={setTurretControl}
+          muted={muted}
           onToggleSound={handleToggleSound}
-          onDeploy={handleDeploy}
+          onResetCamera={handleResetCamera}
+          onStartBattle={handleStartBattle}
           onResetRecords={handleResetRecords}
           lastBattle={lastBattle}
+        />
+      )}
+
+      {phase === "loading" && (
+        <LoadingScreen
+          progress={loadState.progress}
+          stage={loadState.stage}
+          detail={loadState.detail}
+          weaponName={activeWeapon.name}
+          weatherLabel={weatherPref}
+          callsign={callsign}
         />
       )}
 

@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Barlow_Condensed, Inter, Russo_One } from "next/font/google";
+import { Barlow_Condensed, Inter } from "next/font/google";
 import "./globals.css";
 import "./lobby.css";
 
@@ -14,12 +14,6 @@ const barlowCondensed = Barlow_Condensed({
   weight: ["500", "600", "700", "800", "900"],
   style: ["normal", "italic"],
   variable: "--font-barlow-condensed",
-});
-
-const russoOne = Russo_One({
-  subsets: ["latin"],
-  weight: ["400"],
-  variable: "--font-russo-one",
 });
 
 export const metadata: Metadata = {
@@ -40,10 +34,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${inter.variable} ${barlowCondensed.variable} ${russoOne.variable}`}
-    >
+    <html lang="en" className={`${inter.variable} ${barlowCondensed.variable}`}>
       <body>{children}</body>
     </html>
   );

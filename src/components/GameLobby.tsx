@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export type WeatherPreference = "AUTO" | "SUNNY" | "RAIN" | "FOG" | "SNOW";
 export type TurretControlMode = "keyboard" | "mouse";
-export type LobbyTab = "deploy" | "loadout" | "controls" | "settings";
+export type LobbyDrawer = "none" | "tanks" | "settings" | "controls";
 
 export interface WeaponSpec {
   index: number;
@@ -31,18 +31,18 @@ interface GameLobbyProps {
   selectedWeapon: number;
   onSelectWeapon: (index: number) => void;
   weatherPref: WeatherPreference;
-  liveWeather: string;
   onSelectWeather: (mode: WeatherPreference) => void;
   turretControl: TurretControlMode;
   onSelectTurretControl: (mode: TurretControlMode) => void;
   muted: boolean;
   onToggleSound: () => void;
-  onDeploy: () => void;
+  onResetCamera: () => void;
+  onStartBattle: () => void;
   onResetRecords: () => void;
   lastBattle: LastBattleSummary | null;
 }
 
-const DEFAULT_WEAPONS: WeaponSpec[] = [
+export const DEFAULT_WEAPONS: WeaponSpec[] = [
   { index: 0, name: "Cannon", damage: 45, cool: 1, speed: 130, blast: 0, beam: false },
   { index: 1, name: "Machine gun", damage: 6, cool: 0.09, speed: 105, blast: 0, beam: false },
   { index: 2, name: "Missiles", damage: 35, cool: 1.15, speed: 92, blast: 6, beam: false },
@@ -73,325 +73,348 @@ export default function GameLobby({
   selectedWeapon,
   onSelectWeapon,
   weatherPref,
-  liveWeather,
   onSelectWeather,
   turretControl,
   onSelectTurretControl,
   muted,
   onToggleSound,
-  onDeploy,
+  onResetCamera,
+  onStartBattle,
   onResetRecords,
   lastBattle,
 }: GameLobbyProps) {
-  const [tab, setTab] = useState<LobbyTab>("deploy");
+  const [drawer, setDrawer] = useState<LobbyDrawer>("none");
+  const [toast, setToast] = useState<string | null>(null);
+  const [eventSecs, setEventSecs] = useState(9 * 3600 + 16);
+
   const list = weapons.length > 0 ? weapons : DEFAULT_WEAPONS;
   const activeWeapon = list.find((item) => item.index === selectedWeapon) ?? list[0];
 
+  // Derived rank & progress from real player best score / wave
+  const rank = Math.max(1, bestWave || 1);
+  const rankProgress = Math.min(100, ((bestScore % 500) / 500) * 100);
+
+  // Ticking countdown badge for the Events banner
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setEventSecs((s) => (s > 0 ? s - 1 : 9 * 3600));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 2200);
+  };
+
+  const formatTimer = (total: number) => {
+    const h = String(Math.floor(total / 3600)).padStart(2, "0");
+    const m = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
+    const s = String(total % 60).padStart(2, "0");
+    return `${h}:${m}:${s}`;
+  };
+
+  const cycleWeather = () => {
+    const ids = WEATHER_OPTIONS.map((w) => w.id);
+    const next = ids[(ids.indexOf(weatherPref) + 1) % ids.length];
+    onSelectWeather(next);
+  };
+
   return (
-    <div className="lobby-shell" role="dialog" aria-label="Rustyard Tanks Lobby">
-      {/* Top navigation bar */}
-      <header className="lobby-topbar">
-        <div className="lobby-brand">
-          <div className="lobby-brand-mark">RY</div>
-          <div className="lobby-brand-text">
-            <strong>RUSTYARD TANKS</strong>
-            <span>FIELD OPERATIONS</span>
+    <div className="arc-lobby" role="dialog" aria-label="Rustyard Tanks Lobby">
+      {/* Subtle targeting corner brackets framing the live 3D rotatable tank */}
+      <div className="arc-frame-brackets" aria-hidden="true">
+        <i className="tl" />
+        <i className="tr" />
+        <i className="bl" />
+        <i className="br" />
+      </div>
+
+      {/* TOP BAR */}
+      <header className="arc-topbar">
+        {/* Top-left profile ribbon with avatar + editable callsign */}
+        <div className="arc-profile">
+          <div className="arc-avatar" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="100%" height="100%">
+              <rect width="64" height="64" fill="#3a2518" />
+              <circle cx="32" cy="24" r="13" fill="#f0b688" stroke="#14110f" strokeWidth="3" />
+              <path d="M16 17c4-8 28-8 32 0l-2 5H18z" fill="#4f5e36" stroke="#14110f" strokeWidth="3" />
+              <path d="M22 27h20v4c0 5-4 8-10 8s-10-3-10-8z" fill="#7c4724" stroke="#14110f" strokeWidth="2.5" />
+              <rect x="25" y="21" width="5" height="3.5" rx="1" fill="#14110f" />
+              <rect x="34" y="21" width="5" height="3.5" rx="1" fill="#14110f" />
+              <path d="M14 58c2-12 10-18 18-18s16 6 18 18z" fill="#59683a" stroke="#14110f" strokeWidth="3" />
+            </svg>
           </div>
-        </div>
-
-        <nav className="lobby-nav" aria-label="Lobby sections">
-          {(
-            [
-              ["deploy", "DEPLOY"],
-              ["loadout", "LOADOUT"],
-              ["controls", "CONTROLS"],
-              ["settings", "SETTINGS"],
-            ] as [LobbyTab, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`lobby-tab ${tab === id ? "active" : ""}`}
-              onClick={() => setTab(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="lobby-topbar-right">
-          <label className="lobby-callsign-box" title="Commander Callsign">
-            <span className="lobby-status-dot" aria-hidden="true" />
+          <label className="arc-name-ribbon" title="Click to edit your callsign">
             <input
               type="text"
-              className="lobby-callsign-input"
-              maxLength={14}
+              className="arc-name-input"
+              maxLength={12}
               value={callsign}
               onChange={(e) => onCallsignChange(e.target.value)}
               aria-label="Commander callsign"
-              placeholder="CALLSIGN"
+              placeholder="PILOT-01"
             />
           </label>
+        </div>
+
+        {/* Top-center currency bar (placeholder values ready for economy hookup) */}
+        <div className="arc-currencies">
+          <button type="button" className="arc-curr" onClick={() => showToast("Gold shop coming soon!")}>
+            <span className="arc-curr-icon gold-bar" aria-hidden="true">
+              <svg viewBox="0 0 28 24" width="24" height="20">
+                <polygon points="6,4 22,4 26,18 2,18" fill="#f5c946" stroke="#14110f" strokeWidth="2.5" strokeLinejoin="round" />
+                <polygon points="8,7 20,7 22,12 6,12" fill="#ffe999" />
+              </svg>
+            </span>
+            <b>0</b>
+          </button>
+
+          <button type="button" className="arc-curr" onClick={() => showToast("Medals coming soon!")}>
+            <span className="arc-curr-icon" aria-hidden="true">
+              <svg viewBox="0 0 26 26" width="22" height="22">
+                <polygon points="13,2 23,7 21,21 13,24 5,21 3,7" fill="#e6452e" stroke="#14110f" strokeWidth="2.5" />
+                <polygon points="13,6 15,11 20,11 16,14 17.5,19 13,16 8.5,19 10,14 6,11 11,11" fill="#ffd447" />
+              </svg>
+            </span>
+            <b>0</b>
+          </button>
+
+          <button type="button" className="arc-curr" onClick={() => showToast("Scrap upgrades coming soon!")}>
+            <span className="arc-curr-icon" aria-hidden="true">
+              <svg viewBox="0 0 26 26" width="22" height="22">
+                <polygon points="5,6 18,4 22,18 9,22" fill="#63db44" stroke="#14110f" strokeWidth="2.5" strokeLinejoin="round" />
+                <polygon points="8,9 16,7 18,14 10,16" fill="#baf79e" />
+              </svg>
+            </span>
+            <b>0</b>
+          </button>
+
+          <button type="button" className="arc-curr" onClick={() => showToast("Gems store coming soon!")}>
+            <span className="arc-curr-icon" aria-hidden="true">
+              <svg viewBox="0 0 26 26" width="22" height="22">
+                <polygon points="13,2 23,10 18,23 8,23 3,10" fill="#c768f2" stroke="#14110f" strokeWidth="2.5" strokeLinejoin="round" />
+                <polygon points="13,4 19,10 13,13 7,10" fill="#ebb8ff" />
+              </svg>
+            </span>
+            <b>0</b>
+          </button>
+        </div>
+
+        {/* Top-right utility buttons (CHAT + SETTINGS) */}
+        <div className="arc-utils">
+          <button
+            type="button"
+            className="arc-util-btn"
+            onClick={() => showToast("Squad chat coming soon!")}
+            aria-label="Chat"
+          >
+            <span className="arc-badge-alert" aria-hidden="true">!</span>
+            <svg viewBox="0 0 28 28" width="28" height="28" fill="#fff" stroke="#14110f" strokeWidth="2.4" strokeLinejoin="round">
+              <path d="M4 5h20v14H12l-6 5v-5H4z" />
+            </svg>
+            <small>CHAT</small>
+          </button>
 
           <button
             type="button"
-            className="lobby-icon-btn"
-            onClick={onToggleSound}
-            aria-label={muted ? "Unmute sound" : "Mute sound"}
-            title={muted ? "Unmute sound" : "Mute sound"}
+            className={`arc-util-btn ${drawer === "settings" ? "active" : ""}`}
+            onClick={() => setDrawer((d) => (d === "settings" ? "none" : "settings"))}
+            aria-label="Settings"
           >
-            {muted ? (
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 10v4h4l5 4V6l-5 4H4z" />
-                <path d="m17 9 5 6m0-6-5 6" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 10v4h4l5 4V6l-5 4H4z" />
-                <path d="M17 9a5 5 0 0 1 0 6" />
-                <path d="M19.5 6.5a9 9 0 0 1 0 11" />
-              </svg>
-            )}
+            <svg viewBox="0 0 28 28" width="28" height="28" fill="#fff" stroke="#14110f" strokeWidth="2.2" strokeLinejoin="round">
+              <circle cx="14" cy="14" r="4.5" />
+              <path d="M14 2l2.2 3.2 3.8-.8.8 3.8 3.2 2.2-1.8 3.5 1.8 3.5-3.2 2.2-.8 3.8-3.8-.8L14 26l-2.2-3.2-3.8.8-.8-3.8-3.2-2.2 1.8-3.5-1.8-3.5 3.2-2.2.8-3.8 3.8.8z" fill="none" stroke="#14110f" strokeWidth="5.2" />
+              <path d="M14 2l2.2 3.2 3.8-.8.8 3.8 3.2 2.2-1.8 3.5 1.8 3.5-3.2 2.2-.8 3.8-3.8-.8L14 26l-2.2-3.2-3.8.8-.8-3.8-3.2-2.2 1.8-3.5-1.8-3.5 3.2-2.2.8-3.8 3.8.8z" fill="#fff" stroke="none" />
+              <circle cx="14" cy="14" r="4.6" fill="#2b302b" stroke="#14110f" strokeWidth="2" />
+            </svg>
+            <small>SETTINGS</small>
           </button>
         </div>
       </header>
 
-      {/* Main dynamic area (right side kept open for the live 3D tank preview) */}
-      <main className="lobby-main">
-        {tab === "deploy" && (
-          <section className="lobby-hero">
-            <div className="lobby-kicker">
-              <span className="lobby-status-dot" />
-              LIVE SECTOR · {liveWeather}
-            </div>
+      {/* Rank progress strip floating above the tank */}
+      <div className="arc-rank-bar">
+        <div className="arc-rank-num">
+          <strong>{rank}</strong>
+          <span>RANK</span>
+        </div>
+        <div className="arc-rank-track-wrap">
+          <div className="arc-rank-track">
+            <div className="arc-rank-fill" style={{ width: `${Math.max(12, rankProgress)}%` }} />
+            <b className="arc-rank-score">{bestScore}</b>
+          </div>
+          <svg className="arc-trophy" viewBox="0 0 28 28" width="28" height="28">
+            <path d="M7 5h14v7a7 7 0 0 1-14 0V5z" fill="#f7c83c" stroke="#14110f" strokeWidth="2.4" />
+            <path d="M7 7H3v3a4 4 0 0 0 4 4M21 7h4v3a4 4 0 0 1-4 4" fill="none" stroke="#f7c83c" strokeWidth="2.6" />
+            <rect x="11" y="19" width="6" height="4" fill="#f7c83c" stroke="#14110f" strokeWidth="2" />
+            <rect x="8" y="23" width="12" height="3" fill="#d99d1c" stroke="#14110f" strokeWidth="2" />
+          </svg>
+        </div>
+      </div>
 
-            <h1 className="lobby-title">
-              <span>RUSTYARD</span>
-              <strong>TANKS</strong>
-            </h1>
+      {/* Left vertical arcade icon rail */}
+      <nav className="arc-left-rail" aria-label="Lobby menu">
+        <button type="button" className="arc-rail-btn" onClick={() => showToast("Store coming soon!")}>
+          <span className="arc-badge-alert" aria-hidden="true">!</span>
+          <div className="arc-rail-card">
+            <svg viewBox="0 0 36 32" width="34" height="30" fill="none" stroke="#14110f" strokeWidth="2.8" strokeLinejoin="round">
+              <path d="M3 5h5l3 14h17l4-10H10" fill="#dbe3a0" />
+              <polygon points="15,9 21,9 24,16 12,16" fill="#f5c946" />
+              <circle cx="14" cy="25" r="3" fill="#14110f" />
+              <circle cx="25" cy="25" r="3" fill="#14110f" />
+            </svg>
+          </div>
+          <small>STORE</small>
+        </button>
 
-            <p className="lobby-subtitle">
-              Armored wave combat across hilly woodland terrain, mudflats, and river crossings. Pick your starting weapon, dial in weather, and deploy.
-            </p>
+        <button
+          type="button"
+          className={`arc-rail-btn ${drawer === "tanks" ? "active" : ""}`}
+          onClick={() => setDrawer((d) => (d === "tanks" ? "none" : "tanks"))}
+        >
+          <span className="arc-badge-count" aria-hidden="true">1</span>
+          <div className="arc-rail-card">
+            <svg viewBox="0 0 38 30" width="34" height="28" fill="#5b634b" stroke="#14110f" strokeWidth="2.5" strokeLinejoin="round">
+              <rect x="5" y="16" width="28" height="9" rx="4.5" fill="#4b5244" />
+              <path d="M10 16l3-6h12l3 6z" fill="#8b9670" />
+              <line x1="21" y1="11" x2="34" y2="5" stroke="#14110f" strokeWidth="4" strokeLinecap="round" />
+              <circle cx="11" cy="20.5" r="1.8" fill="#d9e0b8" stroke="none" />
+              <circle cx="19" cy="20.5" r="1.8" fill="#d9e0b8" stroke="none" />
+              <circle cx="27" cy="20.5" r="1.8" fill="#d9e0b8" stroke="none" />
+            </svg>
+          </div>
+          <small>TANKS</small>
+        </button>
 
-            {lastBattle && (
-              <div className="lobby-last-battle">
-                <div>
-                  <strong>
-                    {lastBattle.wave > 1 ? `DEFEATED ON WAVE ${lastBattle.wave}` : "TANK DESTROYED"}
-                  </strong>
-                  <span>
-                    Final score: {lastBattle.score} · Best: {bestScore}
-                  </span>
-                </div>
-                {lastBattle.isNewBest && (
-                  <span className="lobby-record-badge">NEW BEST</span>
-                )}
-              </div>
-            )}
+        <button type="button" className="arc-rail-btn" onClick={() => showToast("Friends & squads coming soon!")}>
+          <div className="arc-rail-card">
+            <svg viewBox="0 0 36 32" width="34" height="30" stroke="#14110f" strokeWidth="2.2" strokeLinejoin="round">
+              <circle cx="10" cy="11" r="4" fill="#d5a679" />
+              <circle cx="26" cy="11" r="4" fill="#d5a679" />
+              <circle cx="18" cy="10" r="5" fill="#e8ba8a" />
+              <path d="M4 26c0-6 3-9 6-9s6 3 6 9z" fill="#6f7a4b" />
+              <path d="M20 26c0-6 3-9 6-9s6 3 6 9z" fill="#6f7a4b" />
+              <path d="M11 27c0-7 3-11 7-11s7 4 7 11z" fill="#8c9659" />
+            </svg>
+          </div>
+          <small>SOCIALS</small>
+        </button>
 
-            <div className="lobby-quick-row lobby-interactive">
-              <span className="lobby-quick-label">Battlefield Weather</span>
-              <div className="lobby-pill-group">
-                {WEATHER_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={`lobby-pill ${weatherPref === opt.id ? "active" : ""}`}
-                    onClick={() => onSelectWeather(opt.id)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+        <button
+          type="button"
+          className={`arc-rail-btn ${drawer === "controls" ? "active" : ""}`}
+          onClick={() => setDrawer((d) => (d === "controls" ? "none" : "controls"))}
+        >
+          <div className="arc-rail-card">
+            <svg viewBox="0 0 34 32" width="32" height="30" stroke="#14110f" strokeWidth="2.4" strokeLinejoin="round">
+              <polygon points="5,6 27,4 29,26 7,28" fill="#f7f4e4" />
+              <line x1="10" y1="11" x2="23" y2="10" stroke="#14110f" strokeWidth="2.5" />
+              <line x1="10.5" y1="16" x2="23.5" y2="15" stroke="#14110f" strokeWidth="2" />
+              <line x1="11" y1="21" x2="20" y2="20" stroke="#14110f" strokeWidth="2" />
+            </svg>
+          </div>
+          <small>NEWS</small>
+        </button>
+      </nav>
 
-            <div className="lobby-summary-grid">
-              <button
-                type="button"
-                className="lobby-summary-card"
-                onClick={() => setTab("loadout")}
-              >
-                <small>Starting Weapon</small>
-                <strong>
-                  {WEAPON_META[activeWeapon.index]?.glyph ?? "◎"} {activeWeapon.name.toUpperCase()}
-                </strong>
-              </button>
+      {/* Empty squad invite slots flanking the tank */}
+      <button
+        type="button"
+        className="arc-squad-tag left"
+        onClick={() => showToast("Squad invites coming soon!")}
+      >
+        <span className="arc-online-pill">SQUAD</span>
+        <span className="arc-squad-name">
+          <b>INVITE</b>
+          <i>+</i>
+        </span>
+      </button>
 
-              <button
-                type="button"
-                className="lobby-summary-card"
-                onClick={() => setTab("settings")}
-              >
-                <small>Turret Aiming</small>
-                <strong>{turretControl === "mouse" ? "MOUSE AIM" : "KEYBOARD (, / .)"}</strong>
-              </button>
-            </div>
+      <button
+        type="button"
+        className="arc-squad-tag right"
+        onClick={() => showToast("Squad invites coming soon!")}
+      >
+        <span className="arc-online-pill">SQUAD</span>
+        <span className="arc-squad-name">
+          <i>+</i>
+          <b>INVITE</b>
+        </span>
+      </button>
 
-            <div className="lobby-cta-row">
-              <button
-                type="button"
-                className="lobby-deploy-btn"
-                onClick={onDeploy}
-              >
-                <span>{lastBattle ? "REDEPLOY" : "DEPLOY"}</span>
-                <span aria-hidden="true">→</span>
-              </button>
-              <button
-                type="button"
-                className="lobby-secondary-btn"
-                onClick={() => setTab("loadout")}
-              >
-                LOADOUT
-              </button>
-            </div>
-          </section>
-        )}
+      {/* Last battle defeat badge (if returning from a run) */}
+      {lastBattle && (
+        <div className="arc-last-battle">
+          <strong>
+            {lastBattle.wave > 1 ? `DEFEATED · WAVE ${lastBattle.wave}` : "TANK DESTROYED"}
+          </strong>
+          <span>
+            Score {lastBattle.score} · Best {bestScore}
+            {lastBattle.isNewBest ? " (NEW BEST!)" : ""}
+          </span>
+        </div>
+      )}
 
-        {tab === "loadout" && (
-          <section className="lobby-panel lobby-interactive">
-            <div className="lobby-panel-head">
-              <h2>ARMORY LOADOUT</h2>
-              <span>SELECT STARTING WEAPON</span>
-            </div>
+      {/* Optional compact floating drawer for TANKS (Loadout), SETTINGS, or NEWS (Controls) */}
+      {drawer !== "none" && (
+        <section className="arc-drawer">
+          <div className="arc-drawer-head">
+            <h2>
+              {drawer === "tanks"
+                ? "TANKS & LOADOUT"
+                : drawer === "settings"
+                  ? "SETTINGS"
+                  : "FIELD INTEL & CONTROLS"}
+            </h2>
+            <button type="button" className="arc-drawer-close" onClick={() => setDrawer("none")}>
+              ✕
+            </button>
+          </div>
 
-            <div className="lobby-weapon-grid">
+          {drawer === "tanks" && (
+            <div className="arc-weapon-list">
               {list.map((weapon) => {
                 const meta = WEAPON_META[weapon.index] ?? { glyph: "◎", role: "" };
-                const selected = weapon.index === selectedWeapon;
-                const dmgPct = Math.min(100, Math.round((weapon.damage / 100) * 100));
-                const ratePct = Math.min(100, Math.round((1 / Math.max(0.09, weapon.cool)) * 9));
-                const velPct = Math.min(100, Math.round((weapon.speed / 260) * 100));
-
+                const active = weapon.index === selectedWeapon;
                 return (
                   <button
                     key={weapon.index}
                     type="button"
-                    className={`lobby-weapon-card ${selected ? "selected" : ""}`}
+                    className={`arc-weapon-item ${active ? "active" : ""}`}
                     onClick={() => onSelectWeapon(weapon.index)}
                   >
-                    <div className="lobby-weapon-top">
-                      <div className="lobby-weapon-title">
-                        <span className="lobby-weapon-glyph">{meta.glyph}</span>
-                        <strong>{weapon.name.toUpperCase()}</strong>
-                      </div>
-                      {selected && <span className="lobby-equipped-tag">READY</span>}
+                    <span className="arc-w-glyph">{meta.glyph}</span>
+                    <div className="arc-w-info">
+                      <strong>{weapon.name.toUpperCase()}</strong>
+                      <small>{meta.role}</small>
                     </div>
-
-                    <div className="lobby-stat-list">
-                      <div className="lobby-stat-row">
-                        <span>DMG</span>
-                        <div className="lobby-stat-bar">
-                          <i style={{ width: `${dmgPct}%` }} />
-                        </div>
-                        <span>{weapon.damage}</span>
-                      </div>
-                      <div className="lobby-stat-row">
-                        <span>RELOAD</span>
-                        <div className="lobby-stat-bar">
-                          <i style={{ width: `${ratePct}%` }} />
-                        </div>
-                        <span>{weapon.cool}s</span>
-                      </div>
-                      <div className="lobby-stat-row">
-                        <span>SPEED</span>
-                        <div className="lobby-stat-bar">
-                          <i style={{ width: `${velPct}%` }} />
-                        </div>
-                        <span>{weapon.speed}</span>
-                      </div>
-                    </div>
-
-                    <span className="lobby-weapon-role">{meta.role}</span>
+                    <span className="arc-w-stats">
+                      DMG {weapon.damage} · {weapon.cool}s
+                    </span>
                   </button>
                 );
               })}
             </div>
+          )}
 
-            <div className="lobby-cta-row">
-              <button type="button" className="lobby-deploy-btn" onClick={onDeploy}>
-                <span>DEPLOY WITH {activeWeapon.name.toUpperCase()}</span>
-                <span aria-hidden="true">→</span>
-              </button>
-            </div>
-          </section>
-        )}
-
-        {tab === "controls" && (
-          <section className="lobby-panel lobby-interactive">
-            <div className="lobby-panel-head">
-              <h2>FIELD CONTROLS</h2>
-              <span>KEYBOARD &amp; MOUSE</span>
-            </div>
-
-            <div className="lobby-controls-grid">
-              <div className="lobby-key-card">
-                <span>Drive &amp; steer</span>
-                <kbd>W A S D</kbd>
-              </div>
-              <div className="lobby-key-card">
-                <span>Rotate turret</span>
-                <kbd>, / . or Mouse</kbd>
-              </div>
-              <div className="lobby-key-card">
-                <span>Fire weapon</span>
-                <kbd>Space / Click</kbd>
-              </div>
-              <div className="lobby-key-card">
-                <span>Switch weapon</span>
-                <kbd>1 – 4 / Q</kbd>
-              </div>
-              <div className="lobby-key-card">
-                <span>Stats &amp; loadout info</span>
-                <kbd>Tab</kbd>
-              </div>
-              <div className="lobby-key-card">
-                <span>Pause menu</span>
-                <kbd>P / Esc</kbd>
-              </div>
-              <div className="lobby-key-card">
-                <span>Tactical waypoint</span>
-                <kbd>Click Map</kbd>
-              </div>
-              <div className="lobby-key-card">
-                <span>Zoom camera</span>
-                <kbd>Scroll Wheel</kbd>
-              </div>
-            </div>
-
-            <div className="lobby-cta-row">
-              <button type="button" className="lobby-deploy-btn" onClick={onDeploy}>
-                <span>DEPLOY NOW</span>
-                <span aria-hidden="true">→</span>
-              </button>
-            </div>
-          </section>
-        )}
-
-        {tab === "settings" && (
-          <section className="lobby-panel lobby-interactive">
-            <div className="lobby-panel-head">
-              <h2>SETTINGS</h2>
-              <span>PREFERENCES</span>
-            </div>
-
-            <div className="lobby-settings-list">
-              <div className="lobby-setting-row">
-                <div>
-                  <strong>Turret Control</strong>
-                  <small>Choose keyboard rotation or mouse aiming.</small>
-                </div>
-                <div className="lobby-pill-group">
+          {drawer === "settings" && (
+            <div className="arc-settings-list">
+              <div className="arc-setting-row">
+                <span>Turret Aim</span>
+                <div className="arc-btn-group">
                   <button
                     type="button"
-                    className={`lobby-pill ${turretControl === "keyboard" ? "active" : ""}`}
+                    className={turretControl === "keyboard" ? "on" : ""}
                     onClick={() => onSelectTurretControl("keyboard")}
                   >
-                    KEYBOARD
+                    KEYS
                   </button>
                   <button
                     type="button"
-                    className={`lobby-pill ${turretControl === "mouse" ? "active" : ""}`}
+                    className={turretControl === "mouse" ? "on" : ""}
                     onClick={() => onSelectTurretControl("mouse")}
                   >
                     MOUSE
@@ -399,85 +422,141 @@ export default function GameLobby({
                 </div>
               </div>
 
-              <div className="lobby-setting-row">
-                <div>
-                  <strong>Sound Effects</strong>
-                  <small>Engine rumble, cannons, missiles, and weather audio.</small>
-                </div>
-                <button
-                  type="button"
-                  className={`lobby-pill ${!muted ? "active" : ""}`}
-                  onClick={onToggleSound}
-                >
-                  {muted ? "MUTED" : "SOUND ON"}
+              <div className="arc-setting-row">
+                <span>Sound FX</span>
+                <button type="button" className={!muted ? "on" : ""} onClick={onToggleSound}>
+                  {muted ? "MUTED" : "ON"}
                 </button>
               </div>
 
-              <div className="lobby-setting-row">
-                <div>
-                  <strong>Weather</strong>
-                  <small>Lock a condition or let the battlefield cycle automatically.</small>
-                </div>
-                <div className="lobby-pill-group">
-                  {WEATHER_OPTIONS.map((opt) => (
+              <div className="arc-setting-row">
+                <span>Weather</span>
+                <div className="arc-btn-group">
+                  {WEATHER_OPTIONS.map((w) => (
                     <button
-                      key={opt.id}
+                      key={w.id}
                       type="button"
-                      className={`lobby-pill ${weatherPref === opt.id ? "active" : ""}`}
-                      onClick={() => onSelectWeather(opt.id)}
+                      className={weatherPref === w.id ? "on" : ""}
+                      onClick={() => onSelectWeather(w.id)}
                     >
-                      {opt.label}
+                      {w.label}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="lobby-setting-row">
-                <div>
-                  <strong>Saved Records</strong>
-                  <small>Best wave {bestWave} · Best score {bestScore} (stored locally).</small>
-                </div>
-                <button
-                  type="button"
-                  className="lobby-pill"
-                  onClick={onResetRecords}
-                >
+              <div className="arc-setting-row">
+                <span>Camera</span>
+                <button type="button" onClick={onResetCamera}>
+                  RESET TANK VIEW
+                </button>
+              </div>
+
+              <div className="arc-setting-row">
+                <span>Records (W{bestWave} / {bestScore})</span>
+                <button type="button" onClick={onResetRecords}>
                   RESET
                 </button>
               </div>
             </div>
-          </section>
-        )}
-      </main>
+          )}
 
-      {/* Subtle showcase label on right side over the live 3D tank */}
-      <div className="lobby-showcase-chip">
-        <small>UNIT PREVIEW</small>
-        <strong>MK-IV FIELD TANK</strong>
-      </div>
+          {drawer === "controls" && (
+            <div className="arc-intel-grid">
+              <div><span>Drive</span><kbd>W A S D</kbd></div>
+              <div><span>Aim turret</span><kbd>, / . or Mouse</kbd></div>
+              <div><span>Fire</span><kbd>Space / Click</kbd></div>
+              <div><span>Weapons</span><kbd>1 – 4 / Q</kbd></div>
+              <div><span>Stats menu</span><kbd>Tab</kbd></div>
+              <div><span>Pause</span><kbd>P / Esc</kbd></div>
+              <div><span>Waypoint</span><kbd>Click Map</kbd></div>
+              <div><span>Rotate Lobby</span><kbd>Drag Tank</kbd></div>
+            </div>
+          )}
+        </section>
+      )}
 
-      {/* Bottom status bar */}
-      <footer className="lobby-bottombar">
-        <div className="lobby-bottom-group">
-          <span>
-            CMDR <b>{callsign || "PILOT-01"}</b>
-          </span>
-          <span>
-            WEAPON <b className="gold">{activeWeapon.name.toUpperCase()}</b>
-          </span>
-          <span>
-            WEATHER <b>{weatherPref === "AUTO" ? `AUTO (${liveWeather})` : weatherPref}</b>
-          </span>
+      {/* Subtle rotate hint just above bottom bar */}
+      <div className="arc-rotate-hint">⇄ Drag tank to rotate · Scroll to zoom</div>
+
+      {/* BOTTOM BAR: Crates left, Event/Mode banner center, HUGE PLAY button right */}
+      <footer className="arc-bottom">
+        {/* Supply crates */}
+        <div className="arc-crates">
+          <button
+            type="button"
+            className="arc-crate-slot"
+            onClick={() => showToast("Supply crates coming soon!")}
+          >
+            <svg viewBox="0 0 68 58" width="66" height="56">
+              <polygon points="8,20 34,8 60,18 60,44 34,54 8,42" fill="#8ad128" stroke="#14110f" strokeWidth="3.5" strokeLinejoin="round" />
+              <polygon points="8,20 34,30 60,18 34,8" fill="#bcf24c" stroke="#14110f" strokeWidth="3" strokeLinejoin="round" />
+              <polygon points="34,30 60,18 60,44 34,54" fill="#6aa81e" stroke="#14110f" strokeWidth="3" strokeLinejoin="round" />
+              <rect x="20" y="19" width="7" height="10" rx="1.5" fill="#d9e890" stroke="#14110f" strokeWidth="2.5" transform="skewY(18)" />
+              <rect x="42" y="29" width="8" height="11" rx="1.5" fill="#e6f59f" stroke="#14110f" strokeWidth="2.5" transform="skewY(-20)" />
+            </svg>
+            <div className="arc-crate-bar">
+              <i style={{ width: "20%" }} />
+              <b>2/10</b>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            className="arc-crate-slot ready"
+            onClick={() => showToast("Tactical crates coming soon!")}
+          >
+            <svg viewBox="0 0 68 58" width="66" height="56">
+              <polygon points="8,20 34,8 60,18 60,44 34,54 8,42" fill="#3b9be0" stroke="#14110f" strokeWidth="3.5" strokeLinejoin="round" />
+              <polygon points="8,20 34,30 60,18 34,8" fill="#77c7ff" stroke="#14110f" strokeWidth="3" strokeLinejoin="round" />
+              <polygon points="34,30 60,18 60,44 34,54" fill="#2876b5" stroke="#14110f" strokeWidth="3" strokeLinejoin="round" />
+              <rect x="41" y="29" width="8" height="10" rx="1.5" fill="#f7c83c" stroke="#14110f" strokeWidth="2.4" transform="skewY(-20)" />
+            </svg>
+            <div className="arc-crate-bar ready">
+              <i style={{ width: "100%" }} />
+              <b>10/10</b>
+            </div>
+          </button>
         </div>
-        <div className="lobby-bottom-group">
-          <span>
-            BEST WAVE <b className="gold">{bestWave}</b>
-          </span>
-          <span>
-            BEST SCORE <b className="gold">{bestScore}</b>
-          </span>
+
+        {/* Center Event / Mode ribbon */}
+        <div className="arc-event-wrap">
+          <div className="arc-event-badge">
+            <span className="arc-badge-alert" aria-hidden="true">!</span>
+            <strong>NEW EVENTS!</strong>
+            <small>{formatTimer(eventSecs)}</small>
+          </div>
+          <button
+            type="button"
+            className="arc-event-banner"
+            onClick={cycleWeather}
+            title="Click to cycle battlefield weather"
+          >
+            <div className="arc-event-top">
+              <strong>WAVE BATTLE</strong>
+            </div>
+            <div className="arc-event-sub">
+              <span className="arc-event-gem" aria-hidden="true">
+                <svg viewBox="0 0 26 26" width="22" height="22">
+                  <polygon points="13,2 23,10 18,23 8,23 3,10" fill="#c768f2" stroke="#14110f" strokeWidth="2.4" />
+                  <polygon points="13,4 19,10 13,13 7,10" fill="#ebb8ff" />
+                </svg>
+              </span>
+              <span>
+                {weatherPref === "AUTO" ? "AUTO WEATHER" : weatherPref} · {activeWeapon.name.toUpperCase()}
+              </span>
+            </div>
+          </button>
         </div>
+
+        {/* Huge bold skewed PLAY button */}
+        <button type="button" className="arc-play-btn" onClick={onStartBattle}>
+          <span>PLAY</span>
+        </button>
       </footer>
+
+      {/* Toast message for future/coming-soon buttons */}
+      {toast && <div className="arc-toast">{toast}</div>}
     </div>
   );
 }

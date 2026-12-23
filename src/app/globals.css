@@ -1,6 +1,6 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#1d2a22;font-family:system-ui,sans-serif;color:#f4ecd8;user-select:none;-webkit-user-select:none}
 canvas{touch-action:none}
-body>canvas{position:fixed;inset:0}
+body>canvas,#gameCanvasHost>canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .p{position:fixed;background:#1d2a22e0;border-radius:8px;font-weight:700}
 #info{left:10px;top:calc(10px + env(safe-area-inset-top,0px));padding:8px 12px;white-space:pre}
 #map{position:fixed;left:auto;bottom:auto;right:14px;top:calc(14px + env(safe-area-inset-top,0px));width:154px;height:154px;border:2px solid rgba(226,205,151,.9);border-radius:50%;box-shadow:0 0 0 5px rgba(13,22,20,.72),0 8px 26px rgba(0,0,0,.45);background:#17231d;cursor:pointer}
