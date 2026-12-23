@@ -47,6 +47,7 @@ export function buildIllustratedMapCanvases({
   trees,
   rocks,
   buildings,
+  smallHills = [],
   size = 768,
 }) {
   const baseCanvas = document.createElement("canvas");
@@ -95,18 +96,18 @@ export function buildIllustratedMapCanvases({
       const wx = HALF - ((px + 0.5) / size) * worldSpan;
       const h = H(wx, wz);
 
-      // Central-difference terrain normal for crisp sculpted 3D hillshading
-      const hx = H(wx - eps, wz) - H(wx + eps, wz);
-      const hz = H(wx, wz - eps) - H(wx, wz + eps);
+      // Central-difference terrain normal with boosted relief so small hills read clearly on both maps
+      const hx = (H(wx - eps, wz) - H(wx + eps, wz)) * 2.2;
+      const hz = (H(wx, wz - eps) - H(wx, wz + eps)) * 2.2;
       const nx = hx;
       const ny = eps * 2.0;
       const nz = hz;
       const nLen = Math.hypot(nx, ny, nz) || 1;
-      const dot = clamp01(((nx * Lx + ny * Ly + nz * Lz) / nLen) * 0.58 + 0.52);
+      const dot = clamp01(((nx * Lx + ny * Ly + nz * Lz) / nLen) * 0.68 + 0.48);
       const slope = 1 - ny / nLen;
 
-      // Subtle cartographic relief shading multiplier
-      const shade = 0.72 + dot * 0.44;
+      // Stronger cartographic relief shading multiplier so small hills have clear sunlit & shaded slopes
+      const shade = 0.68 + dot * 0.52;
       const rd = riverDist(wx, wz);
       const ry = riverY(wx);
       const waterDepth = ry - h;
@@ -143,15 +144,15 @@ export function buildIllustratedMapCanvases({
       } else if (offroad(wx, wz)) {
         rgb = colOffroad.map((c) => Math.min(255, Math.round(c * (0.88 + dot * 0.18))));
       } else {
-        // Layered lush illustrated meadow greens
-        const hT = clamp01((h + 4) / 12);
-        rgb = mixRGB(colGrassLow, h > 6 ? colGrassHigh : colGrassMid, hT);
-        if (slope > 0.22) rgb = mixRGB(rgb, colCliff, clamp01((slope - 0.22) * 1.5));
+        // Layered lush illustrated meadow greens — highlight small hill crests slightly warmer
+        const hT = clamp01((h + 3.5) / 10);
+        rgb = mixRGB(colGrassLow, h > 3.2 ? [174, 206, 108] : colGrassMid, hT);
+        if (slope > 0.28) rgb = mixRGB(rgb, colCliff, clamp01((slope - 0.28) * 1.1));
         rgb = rgb.map((c) => Math.min(255, Math.round(c * shade)));
-        // Faint organic topographic contour lines every 3.5 m
-        const cont = Math.abs(((h + 20) % 3.5) - 1.75);
-        if (cont < 0.08 && h > -2 && h < 15) {
-          rgb = rgb.map((c) => Math.max(0, c - 14));
+        // Crisp topographic contour lines every 1.8 m so small hills show clearly on both minimap & full map
+        const cont = Math.abs(((h + 20) % 1.8) - 0.9);
+        if (cont < 0.065 && h > -1.5 && h < 12) {
+          rgb = rgb.map((c) => Math.max(0, c - 18));
         }
       }
 
@@ -290,6 +291,32 @@ export function buildIllustratedMapCanvases({
     drawRoof(b.x, b.z, 11, 8, "#c26c48");
   }
   drawRoof(-158, -112, 13, 10, "#b8a894"); // Ruined church
+
+  // Subtle hill crest contour rings on baseCanvas so every small hill is unmistakably readable on both minimap & full map
+  for (const [hx, hz, hr, hAmp] of smallHills) {
+    const mx = toMapX(hx);
+    const my = toMapY(hz);
+    const rPx = (hr / worldSpan) * size;
+    ctx.save();
+    ctx.strokeStyle = "rgba(62, 86, 40, 0.34)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(mx, my, rPx * 0.72, rPx * 0.66, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(232, 240, 178, 0.32)";
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(mx - 1, my - 1, rPx * 0.38, rPx * 0.34, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // Subtle sunlit ridge highlight
+    if (hAmp >= 4) {
+      ctx.fillStyle = "rgba(238, 246, 186, 0.16)";
+      ctx.beginPath();
+      ctx.ellipse(mx - rPx * 0.16, my - rPx * 0.16, rPx * 0.32, rPx * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // Clone clean base map for minimap, then paint crisp cream-parchment labels onto labelCanvas
   const labelCanvas = document.createElement("canvas");

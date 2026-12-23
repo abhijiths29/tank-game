@@ -115,8 +115,29 @@ const inRice=(x,z)=>RICE.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
 // terrain: hills, bumps and an icy mountain range in the north
 const step=(a,b,v)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t)};
 const BUILDINGS=[{x:-72,z:-48,r:10},{x:78,z:-58,r:10},{x:-130,z:42,r:10},{x:125,z:35,r:10},{x:-48,z:120,r:10},{x:65,z:135,r:10}];
-// Gently rolling open plains with low scenic snowy ridges far to the north.
-const baseTerrainH=(x,z)=>1.15*Math.sin(x*.022)*Math.cos(z*.025)+0.55*Math.sin((x+z)*.038+2)+0.08*Math.sin(x*.35)*Math.sin(z*.38)+step(130,260,z)*(7+4.2*Math.sin(x*.04)*Math.cos(z*.045)+1.6*Math.sin(x*.09+z*.07));
+// Gently rolling open plains with scattered small hills (not big mountains) and low scenic ridges far to the north.
+const SMALL_HILLS=[
+  [-55,-15,28,3.6],
+  [58,-22,26,3.2],
+  [-28,62,32,4.1],
+  [102,48,30,3.8],
+  [-108,-68,34,4.2],
+  [118,-95,30,3.5],
+  [-185,18,36,4.5],
+  [185,-12,34,4.0],
+  [-88,-215,38,4.6],
+  [92,-228,36,4.3],
+  [-245,-190,40,4.8],
+  [240,-185,38,4.2],
+  [-210,108,34,3.9],
+  [208,96,32,3.7],
+  [-12,-240,34,3.8],
+  [16,-315,38,4.4],
+  [-155,-305,36,4.1],
+  [165,-310,36,4.0],
+];
+const smallHillH=(x,z)=>{let s=0;for(const [hx,hz,r,amp] of SMALL_HILLS){const dx=x-hx,dz=z-hz,d2=dx*dx+dz*dz,rr=r*r;if(d2<rr*2.2)s+=amp*Math.exp(-d2/(rr*0.62))}return s};
+const baseTerrainH=(x,z)=>1.45*Math.sin(x*.022)*Math.cos(z*.025)+0.75*Math.sin((x+z)*.038+2)+0.1*Math.sin(x*.35)*Math.sin(z*.38)+smallHillH(x,z)+step(130,260,z)*(7+4.2*Math.sin(x*.04)*Math.cos(z*.045)+1.6*Math.sin(x*.09+z*.07));
 // Flatten a broad construction pad beneath every building, blending naturally into the surrounding hillside.
 // river bed carved across the south of the map
 const riverZ=x=>-125+18*Math.sin(x*.02);
@@ -253,6 +274,7 @@ function updateWeather(dt){
   weatherNow.skyTint.lerp(weatherTarget.skyTint,blend);dome.material.color.copy(weatherNow.skyTint);cloudUniforms.uOpacity.value=weatherNow.cloudOpacity;cloudUniforms.uCoverage.value=weatherMode==='SUNNY'?.42:weatherMode==='RAIN'?1.9:weatherMode==='FOG'?.58:.72;cloudUniforms.uTint.value.copy(weatherNow.skyTint);cloudUniforms.uTime.value=tickTime*.001;sunDisc.material.opacity=weatherNow.sunOpacity;sunGlow.material.opacity=.22*weatherNow.sunOpacity;
   scene.background.copy(weatherNow.bg);scene.fog.color.copy(weatherNow.fog);scene.fog.near=weatherNow.near;scene.fog.far=weatherNow.far;sun.intensity=weatherNow.light;hemi.intensity=weatherNow.hemi;
   if(toonGrass)toonGrass.syncFog(scene.fog,weatherNow.light);
+  if(toonGrassFar)toonGrassFar.syncFog(scene.fog,weatherNow.light);
   rain.material.opacity=weatherNow.rain;snow.material.opacity=weatherNow.snow;rain.visible=weatherNow.rain>.015;snow.visible=weatherNow.snow>.015;
   if(ac&&rainGain)rainGain.gain.setTargetAtTime(muted?0:weatherNow.rain*.19,ac.currentTime,.45);
   // Lightning only occurs during rain; staggered double flashes mimic a thunderstorm.
@@ -347,7 +369,7 @@ function inst(geo,color,list,dy,map){
 function scatter(n,r,solid=true){const a=[];while(a.length<n){const x=rnd(6-HALF,HALF-6),z=rnd(6-HALF,HALF-6);if(road(x,z)||offroad(x,z)||inRice(x,z)||riverDist(x,z)<15||Math.hypot(x,z)<14||BUILDINGS.some(b=>Math.hypot(x-b.x,z-b.z)<b.r+3))continue;const s=rnd(.7,1.4),o={x,z,s,r:r*s};a.push(o);if(solid)solids.push(o)}return a}
 // Replace unreliable heavyweight imported trees with lightweight procedural pines.
 // These are instanced meshes: hundreds of trees use only a few draw calls.
-const trees=scatter(2200,1.35),rocks=scatter(110,1.5),bushes=scatter(760,1.15,false).filter(o=>!icy(o.x,o.z)&&!inMud(o.x,o.z));
+const trees=scatter(2200,1.35),rocks=scatter(110,1.5),bushes=scatter(1050,1.15,false).filter(o=>!inMud(o.x,o.z));
 inst(natureGeo('rock',.055),0xffffff,rocks,.6,atlas);
 // fallen logs
 const logs=scatter(170,0,false).filter(o=>!icy(o.x,o.z));
@@ -367,7 +389,7 @@ for(const tile of tiles(trees,TREE_CHUNK)){
 // Toon Grass (Free) CC0 sliding field — ONE single GPU draw call covering the entire ground around the tank,
 // with real persistent bending & flattening trails around the player and nearby enemy tanks!
 const isMeadowMask=(x,z)=>{
-  if(road(x,z)||offroad(x,z)||inRice(x,z)||inMud(x,z)||icy(x,z)||riverDist(x,z)<13)return 0;
+  if(road(x,z)||offroad(x,z)||inRice(x,z)||inMud(x,z)||riverDist(x,z)<13)return 0;
   for(const b of BUILDINGS){const dx=x-b.x,dz=z-b.z;if(dx*dx+dz*dz<(b.r+1.5)*(b.r+1.5))return 0}
   return 1;
 };
@@ -376,9 +398,9 @@ const toonGrass=createToonGrassField({
   maskFn:isMeadowMask,
   worldHalf:HALF,
   fog:scene.fog,
-  // Visibility & layout parameters (extended 72m range across the hills!)
-  radius:72,
-  fadeWidth:16,
+  // Visibility & layout parameters (near dense ring covering tank + nearby hills)
+  radius:86,
+  fadeWidth:18,
   spacing:0.62,
   segments:2,
   taper:0.86,
@@ -397,6 +419,28 @@ const toonGrass=createToonGrassField({
   enableTrail:true,
 });
 scene.add(toonGrass.mesh);
+// Lightweight far-ring grass layer (1-segment clusters, 1 single draw call) so
+// distant small hills and slopes stay visibly carpeted in grass out to 175m!
+const toonGrassFar=createToonGrassField({
+  heightFn:H,
+  maskFn:isMeadowMask,
+  worldHalf:HALF,
+  fog:scene.fog,
+  radius:175,
+  fadeWidth:34,
+  spacing:2.2,
+  segments:1,
+  taper:0.82,
+  bladeHeight:1.45,
+  bladeWidth:0.72,
+  bladeCurve:0.1,
+  faceCamera:0.55,
+  density:1.0,
+  patchiness:0.0,
+  jitter:1.0,
+  enableTrail:false,
+});
+scene.add(toonGrassFar.mesh);
 const _grassCrushers=[];
 let grassVisibilityTimer=0;
 function updateGrassVisibility(dt){
@@ -1410,6 +1454,7 @@ const mapAssets=buildIllustratedMapCanvases({
   trees,
   rocks,
   buildings:BUILDINGS,
+  smallHills:SMALL_HILLS,
   size:768,
 });
 const {baseCanvas:mapBase,labelCanvas:mapLabeled,size:MAP_RES,toMapX,toMapY,labels:MAP_LABELS}=mapAssets;
@@ -1910,6 +1955,7 @@ R.setAnimationLoop(t=>{
       }
     }
     toonGrass.update(paused?0:dt,t/1000,focus.x,focus.z,_grassCrushers);
+    toonGrassFar.update(0,t/1000,focus.x,focus.z);
   }
   dome.position.copy(cam.position);cloudShell.position.copy(cam.position);engine(dt);dirtTanks(dt);
   if(!paused)bits=bits.filter(b=>{
@@ -2068,6 +2114,7 @@ _interval(()=>{
       document.body.classList.remove('in-lobby');
       if (post && typeof post.dispose === 'function') post.dispose();
       toonGrass.dispose();
+      toonGrassFar.dispose();
       Object.values(preloaded).forEach((t) => t.dispose?.());
       _boxGeoCache.forEach((g) => g.dispose());
       _cylGeoCache.forEach((g) => g.dispose());

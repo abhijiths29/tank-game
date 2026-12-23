@@ -161,8 +161,12 @@ export function createToonGrassField({
     heightFn,
     maskFn,
     worldHalf,
-    worldHalf > 200 ? 512 : 256
+    worldHalf > 200 ? 768 : 256
   );
+  // NearestFilter keeps the 16-bit hi/lo bytes uncorrupted across slopes;
+  // the vertex shader performs exact bilinear interpolation after decoding.
+  heightTex.minFilter = THREE.NearestFilter;
+  heightTex.magFilter = THREE.NearestFilter;
 
   // Trail map buffer: R,G = bend direction (128 = 0), B = flatten strength (0..255)
   const trailBuf = new Float32Array(trailSize * trailSize * 3); // float state for smooth decay
@@ -210,6 +214,7 @@ export function createToonGrassField({
     uFadeWidth: { value: fadeWidth },
     // Terrain height + mask texture
     uHeightMap: { value: heightTex },
+    uHeightMapSize: { value: worldHalf > 200 ? 768.0 : 256.0 },
     uWorldHalf: { value: worldHalf },
     uHeightMin: { value: HEIGHT_MIN },
     uHeightSpan: { value: HEIGHT_SPAN },
@@ -279,6 +284,7 @@ export function createToonGrassField({
       uniform float uFadeWidth;
 
       uniform sampler2D uHeightMap;
+      uniform float uHeightMapSize;
       uniform float uWorldHalf;
       uniform float uHeightMin;
       uniform float uHeightSpan;
@@ -362,13 +368,30 @@ export function createToonGrassField({
 
         vec2 root = originXZ + (vec2(h1, h2) - 0.5) * uSpacing * uJitter;
 
-        // Sample baked terrain height + meadow mask
+        // Sample baked 16-bit terrain height + meadow mask with exact bilinear decode
+        // so grass blades sit flush on every small hill slope with zero byte-wrap dips.
         vec2 hmUv = (root + uWorldHalf) / (uWorldHalf * 2.0);
         float insideMap = step(0.002, hmUv.x) * step(hmUv.x, 0.998) * step(0.002, hmUv.y) * step(hmUv.y, 0.998);
-        vec4 hm = texture2D(uHeightMap, clamp(hmUv, 0.0, 1.0));
-        float hNorm = (hm.r * 255.0 * 256.0 + hm.g * 255.0) / 65535.0;
+        vec2 cuv = clamp(hmUv, 0.0, 1.0);
+        float invS = 1.0 / uHeightMapSize;
+        vec2 fc = cuv * (uHeightMapSize - 1.0);
+        vec2 i0 = floor(fc);
+        vec2 ff = fc - i0;
+        vec2 uv00 = (i0 + 0.5) * invS;
+        vec2 uv10 = uv00 + vec2(invS, 0.0);
+        vec2 uv01 = uv00 + vec2(0.0, invS);
+        vec2 uv11 = uv00 + vec2(invS, invS);
+        vec4 t00 = texture2D(uHeightMap, clamp(uv00, 0.0, 1.0));
+        vec4 t10 = texture2D(uHeightMap, clamp(uv10, 0.0, 1.0));
+        vec4 t01 = texture2D(uHeightMap, clamp(uv01, 0.0, 1.0));
+        vec4 t11 = texture2D(uHeightMap, clamp(uv11, 0.0, 1.0));
+        float h00 = (t00.r * 255.0 * 256.0 + t00.g * 255.0) / 65535.0;
+        float h10 = (t10.r * 255.0 * 256.0 + t10.g * 255.0) / 65535.0;
+        float h01 = (t01.r * 255.0 * 256.0 + t01.g * 255.0) / 65535.0;
+        float h11 = (t11.r * 255.0 * 256.0 + t11.g * 255.0) / 65535.0;
+        float hNorm = mix(mix(h00, h10, ff.x), mix(h01, h11, ff.x), ff.y);
         float ground = uHeightMin + hNorm * uHeightSpan;
-        float mask = hm.b * insideMap;
+        float mask = mix(mix(t00.b, t10.b, ff.x), mix(t01.b, t11.b, ff.x), ff.y) * insideMap;
 
         float keep = uDensity * mask * mix(1.0, smoothstep(0.3, 0.7, tg_noise(root * uPatchScale)), uPatchiness);
         float dist = length(root - uFieldCenter);
