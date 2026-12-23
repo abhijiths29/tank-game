@@ -47,6 +47,7 @@ export function buildIllustratedMapCanvases({
   trees,
   rocks,
   buildings,
+  spurRoads = [],
   smallHills = [],
   size = 768,
 }) {
@@ -208,6 +209,12 @@ export function buildIllustratedMapCanvases({
     strokePath(path, size * 0.0095, "rgba(92, 68, 40, 0.48)");
     strokePath(path, size * 0.0066, "#dcc088");
   }
+  // Connecting dirt spur paths leading straight to every house, warehouse, and the Old Church!
+  for (const s of spurRoads) {
+    const pts = [[s.x0, s.z0], [s.x1, s.z1]];
+    strokePath(pts, size * 0.0078, "rgba(92, 68, 40, 0.44)");
+    strokePath(pts, size * 0.0052, "#d8bd86");
+  }
 
   // Faint shoreline glint along river edges
   const riverPts = [];
@@ -288,7 +295,11 @@ export function buildIllustratedMapCanvases({
     ctx.restore();
   };
   for (const b of buildings) {
-    drawRoof(b.x, b.z, 11, 8, "#c26c48");
+    if (b.kind === "warehouse") {
+      drawRoof(b.x, b.z, 15, 11, "#52687c"); // Distinct industrial slate-blue warehouse roof
+    } else {
+      drawRoof(b.x, b.z, 11, 8, "#c26c48"); // Classic terracotta house roof
+    }
   }
   drawRoof(-158, -112, 13, 10, "#b8a894"); // Ruined church
 

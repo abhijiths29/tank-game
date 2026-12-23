@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildIllustratedMapCanvases } from './illustratedMap';
 import { createToonGrassField } from './toonGrass';
+import { createWarehouseFactory } from './warehouseMesh';
 
 /**
  * Mounts the Rustyard Tanks Three.js engine onto the given host element.
@@ -14,10 +15,14 @@ export async function mountRustyardGame(host, signal, callbacks = {}) {
   };
   const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
-  report(8, 'Loading 3D mesh buffers', 'nature.json');
-  const res = await fetch('./assets/nature.json', { signal });
+  report(8, 'Loading 3D mesh buffers', 'nature.json + warehouse.json');
+  const [res, whRes] = await Promise.all([
+    fetch('./assets/nature.json', { signal }),
+    fetch('./assets/warehouse.json', { signal }),
+  ]);
   if (!res.ok) throw new Error('Failed to load ./assets/nature.json');
   const NATURE = await res.json();
+  const warehouseData = whRes.ok ? await whRes.json() : null;
   if (signal?.aborted) return null;
 
   // Preload and decode all PNG/JPEG textures during the loading screen so frame 1 is stutter-free.
@@ -29,6 +34,9 @@ export async function mountRustyardGame(host, signal, callbacks = {}) {
     ['tex:nb', './assets/tex-nb.jpg'],
     ['tex:fo', './assets/tex-fo.jpg'],
     ['tex:ca', './assets/tex-ca.jpg'],
+    ['mud:color', './assets/mud/color.jpg'],
+    ['mud:normal', './assets/mud/normal.jpg'],
+    ['mud:roughness', './assets/mud/roughness.jpg'],
   ];
   const preloaded = {};
   const preloadLoader = new THREE.TextureLoader();
@@ -114,7 +122,33 @@ const RICE=[[55,55,26,20],[-62,42,24,22],[25,-28,20,16]];
 const inRice=(x,z)=>RICE.some(([a,b,w,d])=>Math.abs(x-a)<w&&Math.abs(z-b)<d);
 // terrain: hills, bumps and an icy mountain range in the north
 const step=(a,b,v)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t)};
-const BUILDINGS=[{x:-72,z:-48,r:10},{x:78,z:-58,r:10},{x:-130,z:42,r:10},{x:125,z:35,r:10},{x:-48,z:120,r:10},{x:65,z:135,r:10}];
+const BUILDINGS=[
+  // Classic battlefield houses/buildings
+  {x:-72,z:-48,r:10,kind:'house',rot:.18},
+  {x:78,z:-58,r:10,kind:'house',rot:1.1},
+  {x:-48,z:120,r:10,kind:'house',rot:.7},
+  {x:65,z:135,r:10,kind:'house',rot:-1.2},
+  {x:-205,z:22,r:10,kind:'house',rot:.45},
+  {x:182,z:-82,r:10,kind:'house',rot:-.85},
+  // Industrial Warehouse.rbxm compounds (replaces 2 old spots + adds 3 new!)
+  {x:-130,z:42,r:11.5,kind:'warehouse',rot:-.35},
+  {x:125,z:35,r:11.5,kind:'warehouse',rot:2.2},
+  {x:18,z:-92,r:11.5,kind:'warehouse',rot:.12},
+  {x:-145,z:168,r:11.5,kind:'warehouse',rot:1.55},
+  {x:152,z:155,r:11.5,kind:'warehouse',rot:-1.35},
+];
+// Build direct dirt spur paths from EVERY building & the Old Church to the nearest point on the main road!
+const SPUR_ROADS=[...BUILDINGS,{x:-158,z:-112,r:10}].map(b=>{
+  const rx=18*Math.sin(b.z*.035);
+  return{x0:rx,z0:b.z,x1:b.x,z1:b.z};
+}).filter(s=>Math.abs(s.x1-s.x0)>10);
+const distToSpur=(x,z)=>{
+  for(const s of SPUR_ROADS){
+    const minX=Math.min(s.x0,s.x1),maxX=Math.max(s.x0,s.x1);
+    if(x>=minX-3&&x<=maxX+3&&Math.abs(z-s.z0)<3.0)return true;
+  }
+  return false;
+};
 // Gently rolling open plains with scattered small hills (not big mountains) and low scenic ridges far to the north.
 const SMALL_HILLS=[
   [-55,-15,28,3.6],
@@ -148,7 +182,7 @@ const H=(x,z)=>{const h=H0(x,z),d=riverDist(x,z);if(d>=22)return h;const y=river
 const H0=(x,z)=>{let h=baseTerrainH(x,z);for(const b of BUILDINGS){const d=Math.hypot(x-b.x,z-b.z),blend=1-step(11,22,d);if(blend>0)h=h*(1-blend)+baseTerrainH(b.x,b.z)*blend;}return h};
 const road=(x,z)=>Math.abs(x-18*Math.sin(z*.035))<4;
 const onDirtRoad=road;
-const offroad=(x,z)=>Math.abs(z+55-25*Math.sin(x*.03))<2.5||Math.abs(x-90-20*Math.sin(z*.05))<2.5||Math.abs(x+100-30*Math.sin(z*.025))<2.5;
+const offroad=(x,z)=>Math.abs(z+55-25*Math.sin(x*.03))<2.5||Math.abs(x-90-20*Math.sin(z*.05))<2.5||Math.abs(x+100-30*Math.sin(z*.025))<2.5||distToSpur(x,z);
 const icy=(x,z)=>z>135+8*Math.sin(x*.08)||H(x,z)>8.5;
 const tint=(x,z)=>riverDist(x,z)<13?0x6e5f45:inMud(x,z)?(Math.sin(x*1.3)*Math.cos(z*1.1)>0?0x35220f:0x55391f):inRice(x,z)&&!road(x,z)&&!offroad(x,z)?0x3b2a19:icy(x,z)?(H(x,z)>10.5?0xffffff:0xcfe2ee):road(x,z)?0x9c8158:offroad(x,z)?0x7d6342:H(x,z)>5?0x8a8a5c:H(x,z)<-2.2?0x55753c:0x6f9446;
 function tex(base,marks,w,h,rep){
@@ -173,6 +207,86 @@ ground.material.onBeforeCompile=sh=>{
   float rock=smoothstep(.07,.22,1.-gUp+(mid-.5)*.05);
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.21,.19)*(.7+fine*.5+mid*.3),rock);`);
 };scene.add(ground);
+// Realistic PBR mud patches (Ground050) draped directly over the terrain at every MUD zone
+const mudPatchDisposables=[];
+if(preloaded['mud:color']){
+  const mudColorTex=preloaded['mud:color'];
+  const mudNormalTex=preloaded['mud:normal']||null;
+  const mudRoughTex=preloaded['mud:roughness']||null;
+  [mudColorTex,mudNormalTex,mudRoughTex].forEach(t=>{if(t){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=_maxAniso}});
+
+  const makeMudAlpha=(seed)=>{
+    const s=256,c=document.createElement('canvas');c.width=c.height=s;
+    const ctx=c.getContext('2d'),img=ctx.createImageData(s,s),d=img.data;
+    for(let y=0;y<s;y++)for(let x=0;x<s;x++){
+      const nx=(x/(s-1))*2-1,ny=(y/(s-1))*2-1;
+      const dist=Math.hypot(nx,ny);
+      const ang=Math.atan2(ny,nx);
+      const wobble=0.11*Math.sin(ang*3+seed)+0.06*Math.cos(ang*5-seed*1.7)+0.03*Math.sin(ang*9+seed*0.6);
+      const edge=1-step(0.54+wobble,0.92+wobble,dist);
+      const v=Math.max(0,Math.min(255,Math.round(edge*255)));
+      const i=(y*s+x)*4;d[i]=d[i+1]=d[i+2]=v;d[i+3]=255;
+    }
+    ctx.putImageData(img,0,0);
+    const t=new THREE.CanvasTexture(c);t.needsUpdate=true;return t;
+  };
+
+  MUD.forEach(([mx,mz,mr],idx)=>{
+    const pad=mr+4.0;
+    const seg=28;
+    const geo=new THREE.PlaneGeometry(pad*2,pad*2,seg,seg);
+    geo.rotateX(-Math.PI/2);
+    const pos=geo.attributes.position;
+    const uv=geo.attributes.uv;
+    for(let i=0;i<pos.count;i++){
+      const lx=pos.getX(i),lz=pos.getZ(i);
+      pos.setY(i,H(mx+lx,mz+lz)+0.045);
+    }
+    geo.computeVertexNormals();
+    // Separate alpha UV (0..1) while tiling the mud PBR maps smoothly by world size
+    geo.setAttribute('uv2',uv.clone());
+    const alphaTex=makeMudAlpha(idx*2.17+0.8);
+    const mat=new THREE.MeshStandardMaterial({
+      map:mudColorTex,
+      normalMap:mudNormalTex,
+      normalScale:new THREE.Vector2(1.2,1.2),
+      roughnessMap:mudRoughTex,
+      roughness:0.78,
+      metalness:0.08,
+      transparent:true,
+      depthWrite:false,
+      polygonOffset:true,
+      polygonOffsetFactor:-1,
+      polygonOffsetUnits:-1,
+    });
+    // Use raw 0..1 UVs for the feathered radial edge mask while tiling PBR mud maps cleanly!
+    mat.onBeforeCompile=sh=>{
+      sh.uniforms.uMudMask={value:alphaTex};
+      sh.vertexShader='varying vec2 vMudMaskUv;\n'+sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvMudMaskUv=uv;'
+      );
+      sh.fragmentShader='uniform sampler2D uMudMask;varying vec2 vMudMaskUv;\n'+sh.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        'gl_FragColor.a *= texture2D(uMudMask, vMudMaskUv).r;\n#include <dithering_fragment>'
+      );
+    };
+    mat.customProgramCacheKey=()=>'mud-pbr-patch';
+    // Repeat PBR textures by patch size (~1 tile per 7m)
+    const rep=Math.max(2,Math.round((pad*2)/7));
+    const cTex=mudColorTex.clone();cTex.repeat.set(rep,rep);cTex.needsUpdate=true;
+    mat.map=cTex;
+    if(mudNormalTex){const nTex=mudNormalTex.clone();nTex.repeat.set(rep,rep);nTex.needsUpdate=true;mat.normalMap=nTex;mudPatchDisposables.push(nTex)}
+    if(mudRoughTex){const rTex=mudRoughTex.clone();rTex.repeat.set(rep,rep);rTex.needsUpdate=true;mat.roughnessMap=rTex;mudPatchDisposables.push(rTex)}
+    mudPatchDisposables.push(geo,mat,alphaTex,cTex);
+
+    const m=new THREE.Mesh(geo,mat);
+    m.position.set(mx,0,mz);
+    m.receiveShadow=true;
+    m.renderOrder=1;
+    scene.add(m);
+  });
+}
 const sky=new THREE.SphereGeometry(950,24,12),sp=sky.attributes.position,sc=[];
 for(let i=0;i<sp.count;i++){C.set(0xe6d8c2).lerp(new THREE.Color(0x8fb4d6),step(0,110,sp.getY(i))).lerp(new THREE.Color(0x2f5f9e),step(90,520,sp.getY(i)));sc.push(C.r,C.g,C.b)}
 sky.setAttribute('color',new THREE.Float32BufferAttribute(sc,3));
@@ -366,25 +480,99 @@ function inst(geo,color,list,dy,map){
     m.castShadow=dy>.4;m.receiveShadow=true;cullTiles.push({x:tile.x,z:tile.z,half:tile.half,far:380,meshes:[m]});
   }
 }
-function scatter(n,r,solid=true){const a=[];while(a.length<n){const x=rnd(6-HALF,HALF-6),z=rnd(6-HALF,HALF-6);if(road(x,z)||offroad(x,z)||inRice(x,z)||riverDist(x,z)<15||Math.hypot(x,z)<14||BUILDINGS.some(b=>Math.hypot(x-b.x,z-b.z)<b.r+3))continue;const s=rnd(.7,1.4),o={x,z,s,r:r*s};a.push(o);if(solid)solids.push(o)}return a}
-// Replace unreliable heavyweight imported trees with lightweight procedural pines.
-// These are instanced meshes: hundreds of trees use only a few draw calls.
-const trees=scatter(2200,1.35),rocks=scatter(110,1.5),bushes=scatter(1050,1.15,false).filter(o=>!inMud(o.x,o.z));
+function scatter(n,r,solid=true,kind='prop'){const a=[];while(a.length<n){const x=rnd(6-HALF,HALF-6),z=rnd(6-HALF,HALF-6);if(road(x,z)||offroad(x,z)||inRice(x,z)||riverDist(x,z)<15||Math.hypot(x,z)<14||BUILDINGS.some(b=>Math.hypot(x-b.x,z-b.z)<b.r+3))continue;const s=rnd(.7,1.4),o={x,z,s,r:r*s,kind};a.push(o);if(solid)solids.push(o)}return a}
+// Tight, accurate hitboxes: tree trunks are ~0.55*s (NOT 1.35*s invisible forcefields!),
+// and tree scale is kept exact (no extra random scale drift between mesh and collider).
+const trees=scatter(2200,0.55,true,'tree'),rocks=scatter(110,1.25,true,'rock'),bushes=scatter(1050,1.15,false,'bush').filter(o=>!inMud(o.x,o.z));
 inst(natureGeo('rock',.055),0xffffff,rocks,.6,atlas);
 // fallen logs
 const logs=scatter(170,0,false).filter(o=>!icy(o.x,o.z));
 inst(natureGeo('log',.035),0xffffff,logs,.13,atlas);
-const barkMat=windMaterial(0xffffff,barkTex,.004);
-const leafMat=leafy(windMaterial(0x6fa23a,leafTex,.012),.4);
-const farTrunk=new THREE.CylinderGeometry(.25,.45,4,5);farTrunk.translate(0,2,0);
-const farCrown=new THREE.IcosahedronGeometry(3,0);farCrown.scale(1,.8,1);farCrown.translate(0,5.4,0);
-const farBark=new THREE.MeshLambertMaterial({color:0x7a5236}),farLeaf=new THREE.MeshLambertMaterial({color:0x558230});
+// Smooth color-matched tree LODs with zero-pop screen-door dither cross-fade (137m -> 165m)
+const TREE_CHUNK=60,TREE_DETAIL=165,TREE_FADE=28,treeLods=[];
+const treeLodUniform={uFocus:{value:new V(0,0,0)},uFadeStart:{value:TREE_DETAIL-TREE_FADE},uFadeEnd:{value:TREE_DETAIL}};
+const applyTreeFade=(mat,isFar,isLeaf=false)=>{
+  const prevCompile=mat.onBeforeCompile;
+  mat.onBeforeCompile=(sh,renderer)=>{
+    if(prevCompile)prevCompile(sh,renderer);
+    sh.uniforms.uFocus=treeLodUniform.uFocus;
+    sh.uniforms.uFadeStart=treeLodUniform.uFadeStart;
+    sh.uniforms.uFadeEnd=treeLodUniform.uFadeEnd;
+    sh.vertexShader='varying vec3 vTreeW;\n'+sh.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvec4 _tw=vec4(transformed,1.0);\n#ifdef USE_INSTANCING\n_tw=instanceMatrix*_tw;\n#endif\nvTreeW=(modelMatrix*_tw).xyz;'
+    );
+    const fadeExpr=isFar
+      ? 'smoothstep(uFadeStart,uFadeEnd,_td)'
+      : '1.0-smoothstep(uFadeStart,uFadeEnd,_td)';
+    let frag=sh.fragmentShader;
+    // Keep canopy normals from inverting on back-facing DoubleSide leaf cards
+    // so both sides of a leaf receive consistent outside-sun lighting.
+    if(isLeaf){
+      frag=frag.replace(
+        '#include <normal_fragment_begin>',
+        THREE.ShaderChunk.normal_fragment_begin.replace(
+          'normal = normal * faceDirection;',
+          '// Keep outward spherical canopy normal on both sides of leaf card'
+        )
+      );
+    }
+    sh.fragmentShader='uniform vec3 uFocus;uniform float uFadeStart,uFadeEnd;varying vec3 vTreeW;\n'+frag.replace(
+      '#include <dithering_fragment>',
+      `float _td=length(vTreeW.xz-uFocus.xz);
+      float _tf=${fadeExpr};
+      float _th=fract(sin(dot(floor(gl_FragCoord.xy),vec2(12.9898,78.233)))*43758.5453);
+      if(_tf<_th)discard;
+      #include <dithering_fragment>`
+    );
+  };
+  mat.customProgramCacheKey=()=>isFar?'tree-lod-far':(isLeaf?'tree-lod-near-leaf':'tree-lod-near');
+  return mat;
+};
+const barkMat=applyTreeFade(windMaterial(0xffffff,barkTex,.004),false,false);
+const leafMat=applyTreeFade(leafy(windMaterial(0x6fa23a,leafTex,.012),.4),false,true);
+// Smooth, natural far crown silhouette closely matching the real leafy tree canopy (no blocky 20-tri icosahedron!)
+const farTrunk=new THREE.CylinderGeometry(.22,.42,3.8,6);farTrunk.translate(0,1.9,0);
+const farCrown=new THREE.SphereGeometry(2.75,10,7);farCrown.scale(1.04,.86,1.04);farCrown.translate(0,5.2,0);
+const farBark=applyTreeFade(new THREE.MeshLambertMaterial({color:0x6e5138}),true);
+const farLeaf=applyTreeFade(new THREE.MeshLambertMaterial({color:0x66943c}),true);
 const barkGeo=natureGeo('bark',.0068),leavesGeo=natureGeo('leaves',.0068);
-const TREE_CHUNK=60,TREE_DETAIL=95,treeLods=[];
+// Fix inverted/card leaf normals so light wraps naturally around the outside & top of the canopy
+// with soft inner shade near the trunk/branches (never glowing from inside the branch!).
+(()=>{
+  leavesGeo.computeBoundingBox();
+  const bb=leavesGeo.boundingBox;
+  const cx=(bb.min.x+bb.max.x)*0.5;
+  const cy=(bb.min.y+bb.max.y)*0.5;
+  const cz=(bb.min.z+bb.max.z)*0.5;
+  const rad=Math.max(0.1,Math.hypot(bb.max.x-cx,bb.max.y-cy,bb.max.z-cz)*0.65);
+  const pos=leavesGeo.attributes.position;
+  const norms=new Float32Array(pos.count*3);
+  const vcols=new Float32Array(pos.count*3);
+  for(let i=0;i<pos.count;i++){
+    const dx=pos.getX(i)-cx;
+    const dy=pos.getY(i)-cy;
+    const dz=pos.getZ(i)-cz;
+    // Outward spherical canopy normal tilted upward so sunlight hits the top & outer crown
+    let nx=dx,ny=dy+rad*0.55,nz=dz;
+    const nl=Math.hypot(nx,ny,nz)||1;
+    norms[i*3]=nx/nl;norms[i*3+1]=ny/nl;norms[i*3+2]=nz/nl;
+    // Soft canopy AO: inner leaves near branches are gently shaded, outer/upper leaves are bright
+    const distNorm=Math.min(1,Math.hypot(dx,dy,dz)/rad);
+    const heightNorm=Math.max(0,Math.min(1,(pos.getY(i)-bb.min.y)/Math.max(0.1,bb.max.y-bb.min.y)));
+    const ao=0.58+0.26*distNorm+0.16*heightNorm;
+    vcols[i*3]=ao;vcols[i*3+1]=ao;vcols[i*3+2]=ao;
+  }
+  // Replace Int8Array normal buffer with Float32Array so normalized directions aren't truncated to 0!
+  leavesGeo.setAttribute('normal',new THREE.BufferAttribute(norms,3));
+  leavesGeo.setAttribute('color',new THREE.BufferAttribute(vcols,3));
+  leafMat.vertexColors=true;
+})();
 for(const tile of tiles(trees,TREE_CHUNK)){
-  const matrices=tile.items.map(o=>{const s=o.s*rnd(.85,1.15);dummy.position.set(o.x,H(o.x,o.z)-.1,o.z);dummy.rotation.set(0,rnd(0,Math.PI*2),0);dummy.scale.setScalar(s);dummy.updateMatrix();return dummy.matrix.clone()});
+  // Use exact collider scale o.s so visual tree trunk matches hitbox 1:1
+  const matrices=tile.items.map(o=>{dummy.position.set(o.x,H(o.x,o.z)-.1,o.z);dummy.rotation.set(0,rnd(0,Math.PI*2),0);dummy.scale.setScalar(o.s);dummy.updateMatrix();return dummy.matrix.clone()});
   const make=(geo,mat)=>{const m=tileMesh(geo,mat,tile);matrices.forEach((t,i)=>m.setMatrixAt(i,t));m.visible=false;return m};
-  treeLods.push({x:tile.x,z:tile.z,near:[make(barkGeo,barkMat),make(leavesGeo,leafMat)],far:[make(farTrunk,farBark),make(farCrown,farLeaf)]});
+  treeLods.push({x:tile.x,z:tile.z,half:tile.half,near:[make(barkGeo,barkMat),make(leavesGeo,leafMat)],far:[make(farTrunk,farBark),make(farCrown,farLeaf)]});
 }
 // Toon Grass (Free) CC0 sliding field — ONE single GPU draw call covering the entire ground around the tank,
 // with real persistent bending & flattening trails around the player and nearby enemy tanks!
@@ -426,6 +614,9 @@ const toonGrassFar=createToonGrassField({
   maskFn:isMeadowMask,
   worldHalf:HALF,
   fog:scene.fog,
+  // Start far grass ONLY outside the near interactive bending ring so nothing stays upright under the tank!
+  innerRadius:70,
+  innerFadeWidth:18,
   radius:175,
   fadeWidth:34,
   spacing:2.2,
@@ -446,8 +637,16 @@ let grassVisibilityTimer=0;
 function updateGrassVisibility(dt){
   grassVisibilityTimer-=dt;if(grassVisibilityTimer>0)return;grassVisibilityTimer=.18;
   const p=me?me.g.position:cam.position;
+  treeLodUniform.uFocus.value.copy(p);
   const reach=scene.fog.far+45; // nothing shows past the fog
-  for(const c of treeLods){const d=Math.hypot(c.x-p.x,c.z-p.z),close=d<TREE_DETAIL;c.near.forEach(m=>m.visible=close);c.far.forEach(m=>m.visible=!close&&d<reach)}
+  for(const c of treeLods){
+    const d=Math.hypot(c.x-p.x,c.z-p.z);
+    // Keep both near & far tiles active across the overlap band so GPU dither cross-fade is seamless!
+    const showNear=d-c.half<TREE_DETAIL+10;
+    const showFar=d+c.half>TREE_DETAIL-TREE_FADE-10&&d<reach;
+    c.near.forEach(m=>{if(m.visible!==showNear)m.visible=showNear});
+    c.far.forEach(m=>{if(m.visible!==showFar)m.visible=showFar});
+  }
   for(const c of cullTiles){const show=Math.hypot(c.x-p.x,c.z-p.z)-c.half<Math.min(c.far,reach);c.meshes.forEach(m=>m.visible=show)}
 }
 // Separate leafy bushes add visible mid-height vegetation above the meadow grass.
@@ -594,9 +793,18 @@ function addBuilding(x,z,rotation=0,variant=0){
   // Foundation apron and access ramp tie the building to its flattened construction pad.
   B(12,.18,11,0x777263,0,.03,0,g);B(3,.16,2.6,0x777263,0,.02,6.0,g);
   scene.add(g);
-  solids.push({x,z,s:1,r:6.4});
+  solids.push({x,z,s:1,r:6.2,h:6.0,kind:'house'});
 }
-BUILDINGS.forEach((b,i)=>addBuilding(b.x,b.z,[.18,1.1,-.35,2.2,.7,-1.2][i],i));
+const warehouseFactory=warehouseData?createWarehouseFactory(warehouseData):null;
+BUILDINGS.forEach((b,i)=>{
+  if(b.kind==='warehouse'&&warehouseFactory){
+    const wg=warehouseFactory.spawn(b.x,H(b.x,b.z)-0.1,b.z,b.rot,1.0);
+    scene.add(wg);
+    solids.push({x:b.x,z:b.z,s:1,r:9.6,h:9.6,kind:'warehouse'});
+  }else{
+    addBuilding(b.x,b.z,b.rot,i);
+  }
+});
 // A ruined European village church: broken stone nave, exposed gables and a damaged bell tower.
 function addRuinedChurch(x,z,rotation=0){
   const g=new THREE.Group();g.position.set(x,H(x,z),z);g.rotation.y=rotation;
@@ -623,7 +831,7 @@ function addRuinedChurch(x,z,rotation=0){
   const cap=B(3.4,.28,3.4,0x51483e,-6.2,8.55,-5.1,g);cap.rotation.z=.12;
   // Rubble around the entrance and inside the nave.
   for(let i=0;i<24;i++){const rx=rnd(-7.5,7.5),rz=rnd(-4.8,5.0),rr=rnd(.18,.65);const rock=mesh(new THREE.DodecahedronGeometry(rr,0),i%3?0x77766b:0x5d5c53,rx,.35,rz,g);rock.rotation.set(rnd(-.3,.3),rnd(0,6),rnd(-.3,.3));}
-  scene.add(g);solids.push({x,z,s:1,r:10.5});
+  scene.add(g);solids.push({x,z,s:1,r:9.5,h:8.5,kind:'church'});
 }
 addRuinedChurch(-158,-112,.28);
 
@@ -883,12 +1091,13 @@ function move(k,target,dt){
   if(target||Math.abs(nv)>.3)nv-=Math.max(-.6,Math.min(.6,H(p.x+Math.sin(k.a),p.z+Math.cos(k.a))-H(p.x,p.z)))*3*dt;
   k.lv=(k.lv||0)+((-accel*.009-(k.lean||0))*55-(k.lv||0)*6)*dt;k.lean=(k.lean||0)+k.lv*dt;
   k.vel=nv;const dist=nv*dt;p.x+=Math.sin(k.a)*dist;p.z+=Math.cos(k.a)*dist;
-  const o=hitSolid(p.x,p.z,1.6);
-  if(o){const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz)||1,n=o.r+1.6;p.x=o.x+dx/d*n;p.z=o.z+dz/d*n}
-  // Tanks are solid to one another. Keep the moving tank outside a 5-unit hull radius.
+  // Accurate tank hull radius (~2.05m for 3.4m-wide, 4.4m-long hull)
+  const o=hitSolid(p.x,p.z,2.05);
+  if(o){const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz)||1,n=o.r+2.05;p.x=o.x+dx/d*n;p.z=o.z+dz/d*n}
+  // Tanks are solid to one another — tight hull-to-hull spacing (4.2m, no invisible forcefield gap!).
   const others=(k===me?foes:[me,...foes]).filter(other=>other&&other!==k&&other.hp>0);
   for(const other of others){
-    const op=other.g.position,dx=p.x-op.x,dz=p.z-op.z,d=Math.hypot(dx,dz)||.001,min=5.1;
+    const op=other.g.position,dx=p.x-op.x,dz=p.z-op.z,d=Math.hypot(dx,dz)||.001,min=4.2;
     if(d<min){p.x=op.x+dx/d*min;p.z=op.z+dz/d*min;if(Math.abs(k.vel||0)>.8)tankCrash(Math.min(1,Math.abs(k.vel)/5));k.vel=0;}
   }
   p.x=Math.max(4-HALF,Math.min(HALF-4,p.x));p.z=Math.max(4-HALF,Math.min(HALF-4,p.z));
@@ -1065,8 +1274,23 @@ function puff(p,color,size,life,v=new V(0,.8,0),g=0,kind='spark'){
   }
   m.castShadow=false;scene.add(m);bits.push({m,v:v.clone(),life,maxLife:life,g,kind,baseSize:size});
 }
-const tankAt=(p,mine)=>(mine?foes:[me]).find(k=>k.hp>0&&Math.hypot(p.x-k.g.position.x,p.z-k.g.position.z)<2&&Math.abs(p.y-k.g.position.y-1.3)<1.6);
-function solidAt(p){if(p.y<=H(p.x,p.z))return true;const o=hitSolid(p.x,p.z,.2);return o&&p.y<H(o.x,o.z)+(o.r>1?2.5:7)*o.s}
+// Accurate oriented tank hull hitbox (3.7m wide x 4.7m long x 2.55m tall) rotated with tank heading
+const tankAt=(p,mine)=>(mine?foes:[me]).find(k=>{
+  if(!k||k.hp<=0)return false;
+  const dy=p.y-k.g.position.y;
+  if(dy<0||dy>2.55)return false;
+  const dx=p.x-k.g.position.x,dz=p.z-k.g.position.z;
+  const s=Math.sin(k.a),c=Math.cos(k.a);
+  const lx=dx*c-dz*s,lz=dx*s+dz*c;
+  return Math.abs(lx)<=1.85&&Math.abs(lz)<=2.35;
+});
+function solidAt(p){
+  if(p.y<=H(p.x,p.z))return true;
+  const o=hitSolid(p.x,p.z,.25);
+  if(!o)return false;
+  const h=o.h||(o.kind==='tree'?6.5*o.s:2.6*o.s);
+  return p.y<H(o.x,o.z)+h;
+}
 function impact(p,o,mine,k,from){
   boom(p,o.blast?22:k?8:2,.6);sfx(o.blast?4:5,p);
   if(!k){for(let i=0;i<(o.g>0&&o.dmg<10?4:10);i++)puff(p,0x8a7658,rnd(.10,.24),rnd(.35,.8),new V(rnd(-4,4),rnd(2,8),rnd(-4,4)),22,'metal');for(let i=0;i<3;i++)puff(p,0x77776d,rnd(.45,.8),rnd(.55,.9),new V(rnd(-1,1),rnd(1,2.5),rnd(-1,1)),-.4,'smoke')}
@@ -1454,6 +1678,7 @@ const mapAssets=buildIllustratedMapCanvases({
   trees,
   rocks,
   buildings:BUILDINGS,
+  spurRoads:SPUR_ROADS,
   smallHills:SMALL_HILLS,
   size:768,
 });
@@ -1944,6 +2169,7 @@ R.setAnimationLoop(t=>{
   if(playing&&!paused&&$('full').hidden)update(dt);
   tickTime=t;updateWeather(dt);
   for(const u of windUniforms)u.uWindTime.value=t/1000;
+  treeLodUniform.uFocus.value.copy(me?me.g.position:cam.position);
   updateGrassVisibility(dt);
   if(toonGrass){
     _grassCrushers.length=0;
@@ -2115,6 +2341,8 @@ _interval(()=>{
       if (post && typeof post.dispose === 'function') post.dispose();
       toonGrass.dispose();
       toonGrassFar.dispose();
+      mudPatchDisposables.forEach((d) => d.dispose?.());
+      if (warehouseFactory) warehouseFactory.dispose();
       Object.values(preloaded).forEach((t) => t.dispose?.());
       _boxGeoCache.forEach((g) => g.dispose());
       _cylGeoCache.forEach((g) => g.dispose());

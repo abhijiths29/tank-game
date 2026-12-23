@@ -137,6 +137,8 @@ export function createToonGrassField({
   fog,
   // Visibility & layout parameters (matching toon_grass.gd)
   radius = 36,
+  innerRadius = 0,
+  innerFadeWidth = 14,
   fadeWidth = 8,
   spacing = 0.42,
   segments = 3,
@@ -211,6 +213,8 @@ export function createToonGrassField({
     uGridCell: { value: new THREE.Vector2(0, 0) },
     uSpacing: { value: spacing },
     uRadiusOuter: { value: radius },
+    uInnerRadius: { value: innerRadius },
+    uInnerFadeWidth: { value: innerFadeWidth },
     uFadeWidth: { value: fadeWidth },
     // Terrain height + mask texture
     uHeightMap: { value: heightTex },
@@ -281,6 +285,8 @@ export function createToonGrassField({
       uniform vec2 uGridCell;
       uniform float uSpacing;
       uniform float uRadiusOuter;
+      uniform float uInnerRadius;
+      uniform float uInnerFadeWidth;
       uniform float uFadeWidth;
 
       uniform sampler2D uHeightMap;
@@ -396,7 +402,10 @@ export function createToonGrassField({
         float keep = uDensity * mask * mix(1.0, smoothstep(0.3, 0.7, tg_noise(root * uPatchScale)), uPatchiness);
         float dist = length(root - uFieldCenter);
         float edge = 1.0 - smoothstep(uRadiusOuter - uFadeWidth, uRadiusOuter, dist);
-        float grow = appear(keep, h3) * appear(edge, h6);
+        float innerEdge = uInnerRadius > 0.0
+          ? smoothstep(uInnerRadius, uInnerRadius + uInnerFadeWidth, dist)
+          : 1.0;
+        float grow = appear(keep, h3) * appear(edge, h6) * appear(innerEdge, h6);
 
         if (grow <= 0.001) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -412,8 +421,8 @@ export function createToonGrassField({
         float trailLen = length(trailDir);
         trailDir = trailLen > 0.01 ? trailDir / trailLen : vec2(0.0);
 
-        // Keep blades slightly shorter when pressed flat, rooted smoothly on terrain
-        float height = uBladeHeight * mix(1.0 - uHeightVariation, 1.0 + uHeightVariation, h4) * grow * mix(1.0, 0.78, flatten);
+        // Keep blades noticeably shorter and hug the soil tightly when driven over
+        float height = uBladeHeight * mix(1.0 - uHeightVariation, 1.0 + uHeightVariation, h4) * grow * mix(1.0, 0.58, flatten);
         float width = uBladeWidth * mix(0.75, 1.25, h5) * grow;
 
         float turn = h1 * TAU + h2 * 3.0;
@@ -439,7 +448,7 @@ export function createToonGrassField({
         float along = angle > 0.001 ? height * (1.0 - cos(a)) / angle : 0.0;
         float up = angle > 0.001 ? height * sin(a) / angle : height * t;
         // Slight vertical push-down under tank treads so pressed grass hugs the soil cleanly
-        up *= mix(1.0, 0.28, flatten);
+        up *= mix(1.0, 0.14, flatten);
 
         vec3 side3 = vec3(side.x, 0.0, side.y);
         vec3 fwd3 = vec3(-side.y, 0.0, side.x);
@@ -639,13 +648,13 @@ export function createToonGrassField({
       const rx = cz;
       const rz = -sx;
       const r = c.radius || 2.1;
-      // Central hull push
-      stampCircle(c.x, c.z, r + 0.5, 0.92, sx * 0.2, cz * 0.2);
+      // Central hull push (wide enough to flatten every blade under & between the tracks)
+      stampCircle(c.x, c.z, r + 1.15, 1.0, sx * 0.25, cz * 0.25);
       // Left & right tread outward bend trails
-      stampCircle(c.x + rx * 1.25 + sx * 0.8, c.z + rz * 1.25 + cz * 0.8, 1.55, 1.0, rx, rz);
-      stampCircle(c.x - rx * 1.25 + sx * 0.8, c.z - rz * 1.25 + cz * 0.8, 1.55, 1.0, -rx, -rz);
-      stampCircle(c.x + rx * 1.25 - sx * 1.1, c.z + rz * 1.25 - cz * 1.1, 1.55, 1.0, rx, rz);
-      stampCircle(c.x - rx * 1.25 - sx * 1.1, c.z - rz * 1.25 - cz * 1.1, 1.55, 1.0, -rx, -rz);
+      stampCircle(c.x + rx * 1.45 + sx * 1.0, c.z + rz * 1.45 + cz * 1.0, 1.95, 1.0, rx, rz);
+      stampCircle(c.x - rx * 1.45 + sx * 1.0, c.z - rz * 1.45 + cz * 1.0, 1.95, 1.0, -rx, -rz);
+      stampCircle(c.x + rx * 1.45 - sx * 1.2, c.z + rz * 1.45 - cz * 1.2, 1.95, 1.0, rx, rz);
+      stampCircle(c.x - rx * 1.45 - sx * 1.2, c.z - rz * 1.45 - cz * 1.2, 1.95, 1.0, -rx, -rz);
     }
 
     if (trailDirty) {

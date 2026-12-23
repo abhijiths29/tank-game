@@ -364,16 +364,52 @@ export function mountHangarScene(host) {
       const col = new THREE.Color();
       const prng = makeRng(2026);
 
-      // 1. EXACT GAME TREES (bark + leaves from nature.json)
+      // 1. EXACT GAME TREES (bark + leaves from nature.json) with outward canopy normals & inner branch AO
       const barkGeo = natureGeoFromJson(NATURE, "bark", 0.0068);
       const leavesGeo = natureGeoFromJson(NATURE, "leaves", 0.0068);
+      leavesGeo.computeBoundingBox();
+      const lbb = leavesGeo.boundingBox;
+      const lcx = (lbb.min.x + lbb.max.x) * 0.5;
+      const lcy = (lbb.min.y + lbb.max.y) * 0.5;
+      const lcz = (lbb.min.z + lbb.max.z) * 0.5;
+      const lrad = Math.max(0.1, Math.hypot(lbb.max.x - lcx, lbb.max.y - lcy, lbb.max.z - lcz) * 0.65);
+      const lpos = leavesGeo.attributes.position;
+      const lnorms = new Float32Array(lpos.count * 3);
+      const lcols = new Float32Array(lpos.count * 3);
+      for (let i = 0; i < lpos.count; i++) {
+        const dx = lpos.getX(i) - lcx;
+        const dy = lpos.getY(i) - lcy;
+        const dz = lpos.getZ(i) - lcz;
+        const nx = dx, ny = dy + lrad * 0.55, nz = dz;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        lnorms[i * 3] = nx / nl; lnorms[i * 3 + 1] = ny / nl; lnorms[i * 3 + 2] = nz / nl;
+        const distNorm = Math.min(1, Math.hypot(dx, dy, dz) / lrad);
+        const heightNorm = Math.max(0, Math.min(1, (lpos.getY(i) - lbb.min.y) / Math.max(0.1, lbb.max.y - lbb.min.y)));
+        const ao = 0.58 + 0.26 * distNorm + 0.16 * heightNorm;
+        lcols[i * 3] = ao; lcols[i * 3 + 1] = ao; lcols[i * 3 + 2] = ao;
+      }
+      leavesGeo.setAttribute("normal", new THREE.BufferAttribute(lnorms, 3));
+      leavesGeo.setAttribute("color", new THREE.BufferAttribute(lcols, 3));
       const barkMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: barkTex });
       const leafMat = new THREE.MeshLambertMaterial({
         color: 0x6fa23a,
         map: leafTex,
         alphaTest: 0.4,
         side: THREE.DoubleSide,
+        vertexColors: true,
       });
+      // Keep outward spherical canopy normals from inverting on back-facing DoubleSide leaf cards
+      // so both sides of a leaf receive consistent outside-sun lighting (matching rustyardEngine.js).
+      leafMat.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace(
+          "#include <normal_fragment_begin>",
+          THREE.ShaderChunk.normal_fragment_begin.replace(
+            "normal = normal * faceDirection;",
+            "// Keep outward spherical canopy normal on both sides of leaf card"
+          )
+        );
+      };
+      leafMat.customProgramCacheKey = () => "lobby-leaf-noflip";
       const treeCount = 260;
       const barkMesh = new THREE.InstancedMesh(barkGeo, barkMat, treeCount);
       const leafMesh = new THREE.InstancedMesh(leavesGeo, leafMat, treeCount);
