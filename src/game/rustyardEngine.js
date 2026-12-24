@@ -1133,7 +1133,14 @@ const W=[
  {n:'Machine gun',g:1.2,drag:.08,spread:.018,cool:.09,dmg:6,speed:105,c:0xfff2a0,s:.09,life:1.5},
  {n:'Missiles',g:.28,drag:.004,cool:1.15,dmg:35,speed:92,c:0xff5a2a,s:.3,life:4.5,blast:6},
  {n:'Railgun',g:0,drag:0,beam:true,cool:2,dmg:100,speed:260,c:0x5ae0ff,s:.2,life:1}];
-let paused=false,heat=0,hot=false,charge=0,w=0,me,foes=[],shots=[],bits=[],score=0,wave=1,playing=false,down=false,mouseUsed=false,turretControl=((matchMedia('(pointer:coarse)').matches||innerWidth<=760)?'mouse':'keyboard');
+const isMobileOrIPad=(
+  matchMedia('(pointer:coarse)').matches||
+  matchMedia('(any-pointer:coarse)').matches||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)||
+  (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+);
+document.documentElement.classList.toggle('is-touch-device',isMobileOrIPad);
+let paused=false,heat=0,hot=false,charge=0,w=0,me,foes=[],shots=[],bits=[],score=0,wave=1,playing=false,down=false,mouseUsed=false,turretControl=(isMobileOrIPad?'mouse':'keyboard');
 let lives=3,respawnTimer=0,respawning=false,spawnShieldTimer=0,spawnGhostBlink=0;
 function updateLives(){const icons=$('lives').children;for(let i=0;i<icons.length;i++)icons[i].classList.toggle('lost',i>=lives);$('lives').classList.toggle('respawning',respawning)}
 function chooseRespawnPoint(){

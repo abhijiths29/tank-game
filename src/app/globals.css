@@ -108,7 +108,9 @@ button:active{transform:translateY(1px)}
 #weaponBar button.selected small{color:#ffe0a0}
 #fire{background:rgba(217,50,31,.32)!important;border:2px solid rgba(255,255,255,.32)!important;box-shadow:0 4px 18px rgba(0,0,0,.18)!important;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:.78}
 #fire:active{opacity:1;background:rgba(217,50,31,.62)!important}
+html.is-touch-device #wb{display:none!important}
 @media (pointer:coarse),(max-width:760px){
+ #wb{display:none!important}
  #sr{display:none!important}
  #sl{left:clamp(16px,4vw,36px);bottom:calc(22px + env(safe-area-inset-bottom,0px));}
  #fire{right:clamp(18px,5vw,42px);bottom:calc(28px + env(safe-area-inset-bottom,0px));width:82px;height:82px}

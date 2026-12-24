@@ -15,3 +15,5 @@ next-env.d.ts
 # Debug logs
 npm-debug.log*
 *.tsbuildinfo
+.vercel
+.env*
