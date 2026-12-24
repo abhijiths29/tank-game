@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildIllustratedMapCanvases } from './illustratedMap';
 import { createToonGrassField } from './toonGrass';
 import { createWarehouseFactory } from './warehouseMesh';
+import { buildTurretForWeapon } from './tankCatalog';
 
 /**
  * Mounts the Rustyard Tanks Three.js engine onto the given host element.
@@ -891,34 +892,11 @@ function side(pts,width,color,p){
   const g=new THREE.ExtrudeGeometry(s,{depth:width,bevelEnabled:true,bevelSize:.08,bevelThickness:.08,bevelSegments:1});
   g.translate(0,0,-width/2);g.rotateY(-Math.PI/2);return mesh(g,color,0,0,0,p)
 }
-// Player turret: angular wedge hull, rear ammo bustle, side launchers and optics.
-function playerTurret(t,gun,color){
-  t.children.slice().forEach(c=>{if(c!==gun)t.remove(c)});gun.clear();
-  const dark=0x252822,trim=0x454c38,steel=0x6d705f;
-  const slab=(pts,h,c,y)=>{const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],p[1])));
-    const g=new THREE.ExtrudeGeometry(sh,{depth:h,bevelEnabled:true,bevelThickness:.07,bevelSize:.07,bevelSegments:1});g.rotateX(Math.PI/2);g.translate(0,h,0);return mesh(g,c,0,y,0,t)};
-  Cy(1,1.05,.14,dark,0,.03,-.1,t,16);
-  slab([[-.32,1.4],[.32,1.4],[1.15,.45],[1.08,-.85],[-1.08,-.85],[-1.15,.45]],.4,color,.1);
-  slab([[-.26,.95],[.26,.95],[.78,.3],[.74,-.75],[-.74,-.75],[-.78,.3]],.16,trim,.54);
-  slab([[-.92,-.9],[.92,-.9],[.8,-1.65],[-.8,-1.65]],.34,color,.17);
-  for(let i=0;i<6;i++)B(.05,.26,.05,dark,-.62+i*.25,.34,-1.76,t);
-  for(const s of[-1,1]){
-    const cheek=B(.12,.34,1.05,trim,s*.78,.33,.86,t);cheek.rotation.y=-s*.72;
-    B(.34,.34,.95,dark,s*1.32,.38,-.3,t);
-    for(const dx of[-.08,.08])for(const dy of[-.08,.08])Cy(.06,.06,.05,0x8a2f22,s*1.32+dx,.38+dy,.19,t,8).rotation.x=Math.PI/2;
-    for(let i=0;i<3;i++){const d=Cy(.055,.055,.22,steel,s*(.86+i*.02),.68,.05-i*.18,t,8);d.rotation.z=-s*.6}
-    Cy(.015,.025,1.5,dark,s*.68,1.35,-1.4,t,5);
-  }
-  Cy(.3,.34,.14,color,-.36,.83,-.35,t,10);Cy(.2,.22,.05,dark,-.36,.92,-.35,t,10);
-  B(.3,.26,.34,dark,.4,.87,.1,t);B(.2,.11,.02,0x4fd6e8,.4,.89,.28,t);
-  B(.56,.38,.42,trim,0,.32,1.45,t);
-  // barrel: thermal sleeve, fume extractor and slotted box muzzle brake
-  Cy(.2,.2,.8,trim,0,-.45,0,gun,8);Cy(.25,.25,.5,color,0,.4,0,gun,10);
-  for(const y of[-.82,-.06,.8])Cy(.215,.215,.07,dark,0,y,0,gun,10);
-  B(.42,.44,.34,dark,0,1.3,0,gun);
-  for(const s of[-1,1])for(const y of[1.23,1.37])B(.03,.07,.26,steel,s*.22,y,0,gun);
+// Player turret: delegates to shared catalog builder (weaponIndex 0 = saved original MK-IV design).
+function playerTurret(t,gun,color,weaponIndex=0){
+  buildTurretForWeapon(t,gun,color,weaponIndex,{addBox:B,addCyl:Cy,makeMesh:mesh});
 }
-function tank(color,x,z){
+function tank(color,x,z,isPlayer=false,weaponIndex=0){
   _activeTankMatCache=new Map();
   const g=new THREE.Group(),t=new THREE.Group(),dark=0x22231f,wheels=[];
   side([[-2,.7],[1.6,.7],[2.3,1.15],[1.4,1.5],[-1.9,1.5],[-2.1,1.2]],1.9,color,g);
@@ -1059,7 +1037,7 @@ function tank(color,x,z){
     const seam=B(.035,.035,.72,0x8a8977,-.48+i*.32,1.59,-1.95,g);
     seam.rotation.y=.04;
   }
-  if(color===0x59683a)playerTurret(t,gun,color); // player only
+  if(isPlayer)playerTurret(t,gun,color,weaponIndex); // player only with chosen garage turret
   gun.material=gun.material.clone();
   _activeTankMatCache=null;
   // Only large tank parts (hull, turret, gun, fenders, wheels) cast shadows.
@@ -1140,7 +1118,10 @@ const isMobileOrIPad=(
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
 );
 document.documentElement.classList.toggle('is-touch-device',isMobileOrIPad);
-let paused=false,heat=0,hot=false,charge=0,w=0,me,foes=[],shots=[],bits=[],score=0,wave=1,playing=false,down=false,mouseUsed=false,turretControl=(isMobileOrIPad?'mouse':'keyboard');
+let playerHullColor=(callbacks.initialOptions&&typeof callbacks.initialOptions.hullColor==='number')?callbacks.initialOptions.hullColor:0x59683a;
+let lockedWeapon=(callbacks.initialOptions&&typeof callbacks.initialOptions.weaponIndex==='number')?callbacks.initialOptions.weaponIndex:0;
+document.body.classList.add('single-turret-match');
+let paused=false,heat=0,hot=false,charge=0,w=lockedWeapon,me,foes=[],shots=[],bits=[],score=0,wave=1,playing=false,down=false,mouseUsed=false,turretControl=(isMobileOrIPad?'mouse':'keyboard');
 let lives=3,respawnTimer=0,respawning=false,spawnShieldTimer=0,spawnGhostBlink=0;
 function updateLives(){const icons=$('lives').children;for(let i=0;i<icons.length;i++)icons[i].classList.toggle('lost',i>=lives);$('lives').classList.toggle('respawning',respawning)}
 function chooseRespawnPoint(){
@@ -1150,10 +1131,10 @@ function chooseRespawnPoint(){
   return pool.length?pool[Math.floor(Math.random()*pool.length)]:[0,0];
 }
 let missileHold=0,missileWasHeld=false,missileLock=null,missileSalvoDone=false,missileQueue=0,missileQueueTimer=0,missileQueueTarget=null,missileQueueIndex=0,trackingPingTimer=0,trackingSoundTarget=null;
-function pick(i){w=i;$('wb').textContent=W[i].n;$('wheel').hidden=true;[...$('wheel').children].forEach((b,j)=>b.className=i===j?'on':'');document.querySelectorAll('#weaponBar [data-weapon]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.weapon)===i));notifyState()}
+function pick(i){if(lockedWeapon!==null&&i!==lockedWeapon)return;w=i;$('wb').textContent=W[i].n;$('wheel').hidden=true;[...$('wheel').children].forEach((b,j)=>b.className=i===j?'on':'');document.querySelectorAll('#weaponBar [data-weapon]').forEach(b=>b.classList.toggle('selected',Number(b.dataset.weapon)===i));notifyState()}
 document.querySelectorAll('#weaponBar [data-weapon]').forEach(b=>b.addEventListener('click',()=>pick(Number(b.dataset.weapon))));
-W.forEach((o,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' '+o.n;Object.assign(b.style,[{left:'88px',top:'12px'},{left:'164px',top:'105px'},{left:'88px',top:'198px'},{left:'12px',top:'105px'}][i]);b.onclick=()=>{pick(i);b.blur()};$('wheel').append(b)});pick(0);
-$('wb').onclick=()=>{$('wheel').hidden=!$('wheel').hidden;down=false;$('wb').blur()};
+W.forEach((o,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' '+o.n;Object.assign(b.style,[{left:'88px',top:'12px'},{left:'164px',top:'105px'},{left:'88px',top:'198px'},{left:'12px',top:'105px'}][i]);b.onclick=()=>{pick(i);b.blur()};$('wheel').append(b)});pick(lockedWeapon);
+$('wb').onclick=()=>{if(lockedWeapon!==null)return;$('wheel').hidden=!$('wheel').hidden;down=false;$('wb').blur()};
 
 let ac,master,noise,eng,engGain,engPulse,engPulseGain,engSub,engSubGain,engSubFilter,engNoiseSource,engNoiseGain,engNoiseFilter,engIntakeGain,engIntakeFilter,lastPos=new V(),muted=false,rainSource=null,rainGain=null,rainFilter=null,crashCooldown=0;
 function initAudio(){
@@ -1521,7 +1502,7 @@ function addRims(k){
 let lobbyTank=null,lobbyAngle=.62;
 function ensureLobbyTank(){
   if(lobbyTank)return;
-  lobbyTank=tank(0x59683a,145,95);
+  lobbyTank=tank(playerHullColor,145,95,true,lockedWeapon);
   lobbyTank.a=-.35;
   lobbyTank.aim=-.35;
   place(lobbyTank);
@@ -1562,7 +1543,7 @@ function start(){
   clearLobbyTank();
   lives=3;respawnTimer=0;respawning=false;spawnShieldTimer=0;spawnGhostBlink=0;$('spawnShield').hidden=true;updateLives();
   clearWorldEntities();
-  me=tank(0x59683a,0,0);lastPos.copy(me.g.position);if(eng){eng.rev=0;eng.rpm=0;eng.gear=0;eng.shift=0}camYaw=0;manual=false;mouseTarget=null;me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;score=0;wave=1;heat=charge=missileHold=0;_hudTimer=0;_lastInfoText='';_lastHp=-1;missileWasHeld=missileSalvoDone=false;missileLock=null;missileQueue=0;missileQueueTimer=0;missileQueueTarget=null;missileQueueIndex=0;hot=paused=false;$('pause').hidden=true;
+  me=tank(playerHullColor,0,0,true,lockedWeapon);lastPos.copy(me.g.position);if(eng){eng.rev=0;eng.rpm=0;eng.gear=0;eng.shift=0}camYaw=0;manual=false;mouseTarget=null;me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;score=0;wave=1;heat=charge=missileHold=0;_hudTimer=0;_lastInfoText='';_lastHp=-1;missileWasHeld=missileSalvoDone=false;missileLock=null;missileQueue=0;missileQueueTimer=0;missileQueueTarget=null;missileQueueIndex=0;hot=paused=false;$('pause').hidden=true;
   document.body.classList.remove('in-lobby');
   spawn();playing=true;
   notifyState();
@@ -1609,8 +1590,8 @@ _on(window,'keydown',e=>{
   keys[e.code]=true;keys[e.key]=true;
   if(e.code==='Comma'&&e.shiftKey)keys['<']=true;
   if(e.code==='Period'&&e.shiftKey)keys['>']=true;
-  if(e.code==='KeyQ'&&!paused)$('wheel').hidden=!$('wheel').hidden;
-  const n=+e.key;if(n>=1&&n<=4)pick(n-1);
+  if(e.code==='KeyQ'&&!paused&&lockedWeapon===null)$('wheel').hidden=!$('wheel').hidden;
+  const n=+e.key;if(n>=1&&n<=4&&lockedWeapon===null)pick(n-1);
 });
 _on(window,'keyup',e=>{
   keys[e.code]=false;keys[e.key]=false;
@@ -2030,7 +2011,7 @@ function smoothAngle(current,target,dt,state,key,response=11,maxSpeed=4.2){
   return current+Math.max(-Math.abs(error),Math.min(Math.abs(error),step));
 }
 function update(dt){
-  if(respawning){respawnTimer-=dt;if(respawnTimer<=0){if(me)scene.remove(me.g);const [sx,sz]=chooseRespawnPoint();me=tank(0x59683a,sx,sz);me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;me.vel=0;place(me);respawning=false;spawnShieldTimer=2;spawnGhostBlink=0;$('spawnShield').hidden=false;updateLives();}else{return}}
+  if(respawning){respawnTimer-=dt;if(respawnTimer<=0){if(me)scene.remove(me.g);const [sx,sz]=chooseRespawnPoint();me=tank(playerHullColor,sx,sz,true,lockedWeapon);me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;me.vel=0;place(me);respawning=false;spawnShieldTimer=2;spawnGhostBlink=0;$('spawnShield').hidden=false;updateLives();}else{return}}
   if(spawnShieldTimer>0){spawnShieldTimer=Math.max(0,spawnShieldTimer-dt);spawnGhostBlink+=dt;$('spawnShield').textContent=`GHOST SHIELD · ${spawnShieldTimer.toFixed(1)}s`;me.g.visible=Math.floor(spawnGhostBlink*9)%2===0;if(spawnShieldTimer<=0){me.g.visible=true;$('spawnShield').hidden=true;}}
   crashCooldown=Math.max(0,crashCooldown-dt);
   me.cool-=dt;
@@ -2336,6 +2317,7 @@ _interval(()=>{
       beam: !!g.beam,
     })),
     destroy: () => {
+      document.body.classList.remove('single-turret-match');
       R.setAnimationLoop(null);
       for (const off of _listeners) off();
       for (const id of _intervals) window.clearInterval(id);

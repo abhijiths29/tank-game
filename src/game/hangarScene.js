@@ -147,10 +147,12 @@ function createSkyDome() {
  * and stylized grass assets from the main Rustyard Tanks game map.
  * Supports 360-degree drag-to-rotate with inertia and scroll-to-zoom.
  */
-export function mountHangarScene(host) {
+export function mountHangarScene(host, initialLoadout = {}) {
   host.replaceChildren();
   let disposed = false;
   const abortCtrl = new AbortController();
+  let currentHullColor = typeof initialLoadout.hullColor === "number" ? initialLoadout.hullColor : 0x59683a;
+  let currentWeaponIndex = typeof initialLoadout.weaponIndex === "number" ? initialLoadout.weaponIndex : 0;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
@@ -293,7 +295,7 @@ export function mountHangarScene(host) {
 
   // Exact game tank centered on the clearing
   const pivot = new THREE.Group();
-  const tankObj = buildShowcaseTank(0x59683a);
+  let tankObj = buildShowcaseTank(currentHullColor, currentWeaponIndex);
   tankObj.g.position.set(0, 0.04, 0);
   pivot.add(tankObj.g);
   scene.add(pivot);
@@ -628,6 +630,23 @@ export function mountHangarScene(host) {
   });
 
   return {
+    setLoadout: ({ hullColor, weaponIndex }) => {
+      const nextColor = typeof hullColor === "number" ? hullColor : currentHullColor;
+      const nextWeapon = typeof weaponIndex === "number" ? weaponIndex : currentWeaponIndex;
+      if (nextColor !== currentHullColor) {
+        currentHullColor = nextColor;
+        currentWeaponIndex = nextWeapon;
+        const rotY = tankObj.t.rotation.y;
+        pivot.remove(tankObj.g);
+        tankObj = buildShowcaseTank(currentHullColor, currentWeaponIndex);
+        tankObj.g.position.set(0, 0.04, 0);
+        tankObj.t.rotation.y = rotY;
+        pivot.add(tankObj.g);
+      } else if (nextWeapon !== currentWeaponIndex) {
+        currentWeaponIndex = nextWeapon;
+        tankObj.setTurret(currentWeaponIndex, currentHullColor);
+      }
+    },
     resetView: () => {
       yaw = 0.62;
       yawVel = 0;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { TANK_HULLS, TURRET_DESIGNS } from "@/game/tankCatalog";
 
 export type WeatherPreference = "AUTO" | "SUNNY" | "RAIN" | "FOG" | "SNOW";
 export type TurretControlMode = "keyboard" | "mouse";
@@ -28,6 +29,8 @@ interface GameLobbyProps {
   bestScore: number;
   bestWave: number;
   weapons: WeaponSpec[];
+  selectedHullId: string;
+  onSelectHull: (hullId: string) => void;
   selectedWeapon: number;
   onSelectWeapon: (index: number) => void;
   weatherPref: WeatherPreference;
@@ -37,6 +40,7 @@ interface GameLobbyProps {
   muted: boolean;
   onToggleSound: () => void;
   onResetCamera: () => void;
+  onOpenGarage: () => void;
   onStartBattle: () => void;
   onResetRecords: () => void;
   lastBattle: LastBattleSummary | null;
@@ -49,12 +53,90 @@ export const DEFAULT_WEAPONS: WeaponSpec[] = [
   { index: 3, name: "Railgun", damage: 100, cool: 2, speed: 260, blast: 0, beam: true },
 ];
 
-const WEAPON_META: Record<number, { glyph: string; role: string }> = {
-  0: { glyph: "◎", role: "Balanced heavy shell with strong impact." },
-  1: { glyph: "▤", role: "Rapid-fire suppression for close fights." },
-  2: { glyph: "➤", role: "Explosive rockets with splash damage." },
-  3: { glyph: "ϟ", role: "Instant high-damage energy beam." },
+const WEAPON_META: Record<number, { role: string }> = {
+  0: { role: "Balanced heavy shell" },
+  1: { role: "Twin rapid-fire barrels" },
+  2: { role: "Twin 4-tube rocket pods" },
+  3: { role: "Dual-rail energy lance" },
 };
+
+function TankLogo({ fill, trim }: { fill: string; trim: string }) {
+  return (
+    <svg viewBox="0 0 64 36" width="52" height="29" className="arc-unit-logo" aria-hidden="true">
+      {/* Barrel & turret silhouette */}
+      <rect x="34" y="9" width="24" height="4" rx="1.5" fill={trim} stroke="#14110f" strokeWidth="2" />
+      <rect x="19" y="6" width="22" height="9" rx="3" fill={fill} stroke="#14110f" strokeWidth="2.2" />
+      {/* Hull body */}
+      <polygon
+        points="6,21 13,14 48,14 57,21 53,24 9,24"
+        fill={fill}
+        stroke="#14110f"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      {/* Treads */}
+      <rect x="7" y="21" width="48" height="10" rx="5" fill="#2d312c" stroke="#14110f" strokeWidth="2.2" />
+      {[15, 23, 31, 39, 47].map((cx) => (
+        <circle key={cx} cx={cx} cy="26" r="2.7" fill="#9ea399" stroke="#14110f" strokeWidth="1.2" />
+      ))}
+    </svg>
+  );
+}
+
+function TurretLogo({ index }: { index: number }) {
+  if (index === 1) {
+    // Machine Gun — Twin Autocannon
+    return (
+      <svg viewBox="0 0 64 36" width="52" height="29" className="arc-unit-logo" aria-hidden="true">
+        <rect x="31" y="11" width="27" height="4" rx="1.5" fill="#8b8f82" stroke="#14110f" strokeWidth="1.8" />
+        <rect x="31" y="19" width="27" height="4" rx="1.5" fill="#8b8f82" stroke="#14110f" strokeWidth="1.8" />
+        <rect x="44" y="10" width="4" height="14" rx="1" fill="#3a3f37" stroke="#14110f" strokeWidth="1.5" />
+        <rect x="10" y="9" width="24" height="16" rx="4" fill="#59683a" stroke="#14110f" strokeWidth="2.2" />
+        <circle cx="18" cy="17" r="4.5" fill="#9b7a2c" stroke="#14110f" strokeWidth="1.8" />
+      </svg>
+    );
+  }
+  if (index === 2) {
+    // Missiles — MLRS Rocket Pod
+    return (
+      <svg viewBox="0 0 64 36" width="52" height="29" className="arc-unit-logo" aria-hidden="true">
+        <rect x="12" y="7" width="32" height="20" rx="3" fill="#454c38" stroke="#14110f" strokeWidth="2.2" />
+        <rect x="20" y="3" width="16" height="5" rx="1" fill="#6d705f" stroke="#14110f" strokeWidth="1.8" />
+        {[12, 21].map((y) => (
+          <g key={y}>
+            <rect x="40" y={y} width="10" height="5" rx="1" fill="#252822" stroke="#14110f" strokeWidth="1.4" />
+            <polygon points={`50,${y} 57,${y + 2.5} 50,${y + 5}`} fill="#d94432" stroke="#14110f" strokeWidth="1.2" />
+          </g>
+        ))}
+        <line x1="16" y1="13" x2="36" y2="13" stroke="#252822" strokeWidth="2" />
+        <line x1="16" y1="21" x2="36" y2="21" stroke="#252822" strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (index === 3) {
+    // Railgun — EM Gauss Lance
+    return (
+      <svg viewBox="0 0 64 36" width="52" height="29" className="arc-unit-logo" aria-hidden="true">
+        <polygon points="8,11 29,11 33,17 29,23 8,23" fill="#454c38" stroke="#14110f" strokeWidth="2.2" strokeLinejoin="round" />
+        <rect x="28" y="10" width="31" height="4.5" rx="1" fill="#252822" stroke="#14110f" strokeWidth="1.6" />
+        <rect x="28" y="19.5" width="31" height="4.5" rx="1" fill="#252822" stroke="#14110f" strokeWidth="1.6" />
+        <rect x="28" y="14.8" width="29" height="4.4" fill="#5ae0ff" />
+        {[35, 43, 51].map((x) => (
+          <rect key={x} x={x} y="9" width="3" height="16" rx="1" fill="#38d6ff" stroke="#14110f" strokeWidth="1.2" />
+        ))}
+      </svg>
+    );
+  }
+  // 0: Cannon — Original MK-IV Heavy
+  return (
+    <svg viewBox="0 0 64 36" width="52" height="29" className="arc-unit-logo" aria-hidden="true">
+      <rect x="28" y="14" width="26" height="6" rx="1.5" fill="#454c38" stroke="#14110f" strokeWidth="2" />
+      <rect x="51" y="11.5" width="7" height="11" rx="1.5" fill="#252822" stroke="#14110f" strokeWidth="2" />
+      <polygon points="8,12 28,9 34,17 28,25 8,22" fill="#59683a" stroke="#14110f" strokeWidth="2.2" strokeLinejoin="round" />
+      <circle cx="19" cy="17" r="3" fill="#252822" />
+    </svg>
+  );
+}
 
 const WEATHER_OPTIONS: { id: WeatherPreference; label: string }[] = [
   { id: "AUTO", label: "AUTO" },
@@ -70,6 +152,8 @@ export default function GameLobby({
   bestScore,
   bestWave,
   weapons,
+  selectedHullId,
+  onSelectHull,
   selectedWeapon,
   onSelectWeapon,
   weatherPref,
@@ -79,6 +163,7 @@ export default function GameLobby({
   muted,
   onToggleSound,
   onResetCamera,
+  onOpenGarage,
   onStartBattle,
   onResetRecords,
   lastBattle,
@@ -272,11 +357,11 @@ export default function GameLobby({
 
         <button
           type="button"
-          className={`arc-rail-btn ${drawer === "tanks" ? "active" : ""}`}
-          onClick={() => setDrawer((d) => (d === "tanks" ? "none" : "tanks"))}
+          className="arc-rail-btn"
+          onClick={onOpenGarage}
         >
           <span className="arc-badge-count" aria-hidden="true">1</span>
-          <div className="arc-rail-card">
+              <div className="arc-rail-card">
             <svg viewBox="0 0 38 30" width="34" height="28" fill="#5b634b" stroke="#14110f" strokeWidth="2.5" strokeLinejoin="round">
               <rect x="5" y="16" width="28" height="9" rx="4.5" fill="#4b5244" />
               <path d="M10 16l3-6h12l3 6z" fill="#8b9670" />
@@ -286,7 +371,7 @@ export default function GameLobby({
               <circle cx="27" cy="20.5" r="1.8" fill="#d9e0b8" stroke="none" />
             </svg>
           </div>
-          <small>TANKS</small>
+          <small>GARAGE</small>
         </button>
 
         <button type="button" className="arc-rail-btn" onClick={() => showToast("Friends & squads coming soon!")}>
@@ -364,7 +449,7 @@ export default function GameLobby({
           <div className="arc-drawer-head">
             <h2>
               {drawer === "tanks"
-                ? "TANKS & LOADOUT"
+                ? "GARAGE"
                 : drawer === "settings"
                   ? "SETTINGS"
                   : "FIELD INTEL & CONTROLS"}
@@ -375,28 +460,53 @@ export default function GameLobby({
           </div>
 
           {drawer === "tanks" && (
-            <div className="arc-weapon-list">
-              {list.map((weapon) => {
-                const meta = WEAPON_META[weapon.index] ?? { glyph: "◎", role: "" };
-                const active = weapon.index === selectedWeapon;
-                return (
-                  <button
-                    key={weapon.index}
-                    type="button"
-                    className={`arc-weapon-item ${active ? "active" : ""}`}
-                    onClick={() => onSelectWeapon(weapon.index)}
-                  >
-                    <span className="arc-w-glyph">{meta.glyph}</span>
-                    <div className="arc-w-info">
-                      <strong>{weapon.name.toUpperCase()}</strong>
-                      <small>{meta.role}</small>
-                    </div>
-                    <span className="arc-w-stats">
-                      DMG {weapon.damage} · {weapon.cool}s
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="arc-garage">
+              <div className="arc-garage-note">
+                Pick both your tank hull &amp; turret before PLAY. Only your equipped turret enters the match.
+              </div>
+
+              <div className="arc-garage-section-title">TANK HULL ({TANK_HULLS.length})</div>
+              <div className="arc-logo-grid">
+                {TANK_HULLS.map((hull) => {
+                  const active = hull.id === selectedHullId;
+                  const trimHex = `#${hull.trim.toString(16).padStart(6, "0")}`;
+                  return (
+                    <button
+                      key={hull.id}
+                      type="button"
+                      className={`arc-logo-card ${active ? "active" : ""}`}
+                      onClick={() => onSelectHull(hull.id)}
+                    >
+                      <TankLogo fill={hull.swatch} trim={trimHex} />
+                      <strong>{hull.name}</strong>
+                      <small>{hull.tag}</small>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="arc-garage-section-title">TURRET / WEAPON (4)</div>
+              <div className="arc-logo-grid">
+                {list.map((weapon) => {
+                  const meta = WEAPON_META[weapon.index] ?? { role: "" };
+                  const design = TURRET_DESIGNS.find((d) => d.index === weapon.index);
+                  const active = weapon.index === selectedWeapon;
+                  return (
+                    <button
+                      key={weapon.index}
+                      type="button"
+                      className={`arc-logo-card ${active ? "active" : ""}`}
+                      onClick={() => onSelectWeapon(weapon.index)}
+                    >
+                      <TurretLogo index={weapon.index} />
+                      <strong>{weapon.name}</strong>
+                      <small>
+                        {design ? design.designName : meta.role} · DMG {weapon.damage}
+                      </small>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
 

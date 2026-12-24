@@ -7,14 +7,23 @@ import GameLobby, {
   type TurretControlMode,
   type WeatherPreference,
 } from "@/components/GameLobby";
+import GarageScreen from "@/components/GarageScreen";
 import LoadingScreen from "@/components/LoadingScreen";
+import { mountGarageScene } from "@/game/garageScene";
 import { mountHangarScene } from "@/game/hangarScene";
 import { mountRustyardGame } from "@/game/rustyardEngine";
+import { DEFAULT_HULL_ID, DEFAULT_WEAPON_INDEX, getHullById } from "@/game/tankCatalog";
 
-type AppPhase = "lobby" | "loading" | "playing";
+type AppPhase = "lobby" | "garage" | "loading" | "playing";
 
 interface HangarApi {
+  setLoadout: (loadout: { hullColor: number; weaponIndex: number }) => void;
   resetView: () => void;
+  destroy: () => void;
+}
+
+interface GarageApi {
+  setLoadout: (loadout: { hullColor: number; weaponIndex: number }) => void;
   destroy: () => void;
 }
 
@@ -39,10 +48,13 @@ interface EngineState {
 const STORAGE_CALLSIGN = "rustyard.callsign";
 const STORAGE_BEST_SCORE = "rustyard.bestScore";
 const STORAGE_BEST_WAVE = "rustyard.bestWave";
+const STORAGE_HULL_ID = "rustyard.hullId";
+const STORAGE_WEAPON_INDEX = "rustyard.weaponIndex";
 
 export default function RustyardGame() {
   const hostRef = useRef<HTMLDivElement>(null);
   const hangarRef = useRef<HangarApi | null>(null);
+  const garageRef = useRef<GarageApi | null>(null);
   const engineRef = useRef<EngineApi | null>(null);
   const bestScoreRef = useRef(0);
   const bestWaveRef = useRef(0);
@@ -51,7 +63,8 @@ export default function RustyardGame() {
   const [callsign, setCallsign] = useState("PILOT-01");
   const [bestScore, setBestScore] = useState(0);
   const [bestWave, setBestWave] = useState(0);
-  const [selectedWeapon, setSelectedWeapon] = useState(0);
+  const [selectedHullId, setSelectedHullId] = useState(DEFAULT_HULL_ID);
+  const [selectedWeapon, setSelectedWeapon] = useState(DEFAULT_WEAPON_INDEX);
   const [weatherPref, setWeatherPref] = useState<WeatherPreference>("AUTO");
   const [turretControl, setTurretControl] = useState<TurretControlMode>("keyboard");
   const [muted, setMuted] = useState(false);
@@ -62,13 +75,20 @@ export default function RustyardGame() {
     detail: "",
   });
 
-  // Load saved records & callsign
+  // Load saved records, callsign & garage loadout
   useEffect(() => {
     try {
       const savedName = window.localStorage.getItem(STORAGE_CALLSIGN);
       const savedScore = Number(window.localStorage.getItem(STORAGE_BEST_SCORE) || "0");
       const savedWave = Number(window.localStorage.getItem(STORAGE_BEST_WAVE) || "0");
+      const savedHull = window.localStorage.getItem(STORAGE_HULL_ID);
+      const savedWeapon = window.localStorage.getItem(STORAGE_WEAPON_INDEX);
       if (savedName) setCallsign(savedName);
+      if (savedHull) setSelectedHullId(savedHull);
+      if (savedWeapon !== null) {
+        const idx = Number(savedWeapon);
+        if (Number.isInteger(idx) && idx >= 0 && idx <= 3) setSelectedWeapon(idx);
+      }
       if (Number.isFinite(savedScore) && savedScore > 0) {
         bestScoreRef.current = savedScore;
         setBestScore(savedScore);
@@ -97,14 +117,55 @@ export default function RustyardGame() {
     const host = hostRef.current;
     if (!host) return;
 
-    const api = mountHangarScene(host);
+    const api = mountHangarScene(host, {
+      hullColor: getHullById(selectedHullId).color,
+      weaponIndex: selectedWeapon,
+    });
     hangarRef.current = api;
 
     return () => {
       hangarRef.current = null;
       api.destroy();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
+
+  // Live-update the lobby 3D tank & turret when the player changes garage loadout
+  useEffect(() => {
+    if (phase !== "lobby" || !hangarRef.current) return;
+    hangarRef.current.setLoadout({
+      hullColor: getHullById(selectedHullId).color,
+      weaponIndex: selectedWeapon,
+    });
+  }, [phase, selectedHullId, selectedWeapon]);
+
+  // Mount the dedicated full-screen 3D Military Camp Garage scene while in "garage" phase
+  useEffect(() => {
+    if (phase !== "garage") return;
+    const host = hostRef.current;
+    if (!host) return;
+
+    const api = mountGarageScene(host, {
+      hullColor: getHullById(selectedHullId).color,
+      weaponIndex: selectedWeapon,
+    });
+    garageRef.current = api;
+
+    return () => {
+      garageRef.current = null;
+      api.destroy();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  // Live-update the military garage tank & turret when selecting hulls or turrets
+  useEffect(() => {
+    if (phase !== "garage" || !garageRef.current) return;
+    garageRef.current.setLoadout({
+      hullColor: getHullById(selectedHullId).color,
+      weaponIndex: selectedWeapon,
+    });
+  }, [phase, selectedHullId, selectedWeapon]);
 
   // Mount the battle engine when leaving the lobby ("loading" -> "playing") and keep it alive
   // until the player returns to "lobby" (or unmounts).
@@ -126,6 +187,7 @@ export default function RustyardGame() {
 
     mountRustyardGame(host, controller.signal, {
       initialOptions: {
+        hullColor: getHullById(selectedHullId).color,
         weaponIndex: selectedWeapon,
         turretControl,
         weather: weatherPref,
@@ -206,6 +268,24 @@ export default function RustyardGame() {
     setCallsign(cleaned);
     try {
       window.localStorage.setItem(STORAGE_CALLSIGN, cleaned);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSelectHull = useCallback((hullId: string) => {
+    setSelectedHullId(hullId);
+    try {
+      window.localStorage.setItem(STORAGE_HULL_ID, hullId);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSelectWeapon = useCallback((index: number) => {
+    setSelectedWeapon(index);
+    try {
+      window.localStorage.setItem(STORAGE_WEAPON_INDEX, String(index));
     } catch {
       // ignore
     }
@@ -508,8 +588,10 @@ export default function RustyardGame() {
           bestScore={bestScore}
           bestWave={bestWave}
           weapons={DEFAULT_WEAPONS}
+          selectedHullId={selectedHullId}
+          onSelectHull={handleSelectHull}
           selectedWeapon={selectedWeapon}
-          onSelectWeapon={setSelectedWeapon}
+          onSelectWeapon={handleSelectWeapon}
           weatherPref={weatherPref}
           onSelectWeather={setWeatherPref}
           turretControl={turretControl}
@@ -517,9 +599,22 @@ export default function RustyardGame() {
           muted={muted}
           onToggleSound={handleToggleSound}
           onResetCamera={handleResetCamera}
+          onOpenGarage={() => setPhase("garage")}
           onStartBattle={handleStartBattle}
           onResetRecords={handleResetRecords}
           lastBattle={lastBattle}
+        />
+      )}
+
+      {phase === "garage" && (
+        <GarageScreen
+          weapons={DEFAULT_WEAPONS}
+          selectedHullId={selectedHullId}
+          onSelectHull={handleSelectHull}
+          selectedWeapon={selectedWeapon}
+          onSelectWeapon={handleSelectWeapon}
+          onBackToLobby={() => setPhase("lobby")}
+          onStartBattle={handleStartBattle}
         />
       )}
 

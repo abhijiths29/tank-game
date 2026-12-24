@@ -497,6 +497,352 @@ body.in-lobby #tmenu {
   color: #ffe17a;
 }
 
+.arc-garage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arc-garage-section-title {
+  margin-top: 2px;
+  font-family: var(--font-barlow-condensed), Impact, sans-serif;
+  font-size: 0.92rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #ffe17a;
+}
+
+.arc-logo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.arc-logo-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 6px;
+  text-align: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 2.5px solid #14110f;
+  color: #edf2e6;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.arc-logo-card:hover {
+  background: rgba(255, 255, 255, 0.13);
+  transform: translateY(-1px);
+}
+
+.arc-logo-card.active {
+  background: linear-gradient(180deg, rgba(255, 225, 122, 0.28), rgba(226, 157, 38, 0.22));
+  border-color: #ffe17a;
+  box-shadow: 0 0 0 1px #14110f, inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.arc-unit-logo {
+  display: block;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.45));
+}
+
+.arc-logo-card strong {
+  font-family: var(--font-barlow-condensed), Impact, sans-serif;
+  font-size: 0.95rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  color: #fff;
+}
+
+.arc-logo-card.active strong {
+  color: #ffe17a;
+}
+
+.arc-logo-card small {
+  font-family: var(--font-inter), sans-serif;
+  font-size: 0.61rem;
+  line-height: 1.2;
+  color: #c3ccb7;
+}
+
+.arc-garage-note {
+  padding: 6px 8px;
+  font-size: 0.68rem;
+  line-height: 1.3;
+  color: #d9dfc8;
+  background: rgba(255, 225, 122, 0.08);
+  border-left: 3px solid #f0b93e;
+}
+
+/* =====================================================================
+   Dedicated Full-Screen Military Camp Garage Screen
+   ===================================================================== */
+.grg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+  font-family: var(--font-barlow-condensed), Impact, system-ui, sans-serif;
+  color: #fff;
+}
+
+.grg-overlay button {
+  pointer-events: auto;
+  font-family: inherit;
+  box-shadow: none;
+}
+
+.grg-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) clamp(12px, 2.5vw, 24px) 10px;
+  background: linear-gradient(180deg, rgba(16, 20, 16, 0.85), rgba(16, 20, 16, 0));
+}
+
+.grg-back-btn {
+  padding: 9px 16px;
+  background: rgba(24, 28, 22, 0.92);
+  color: #ffe17a;
+  border: 3px solid #14110f;
+  box-shadow: 0 4px 0 #14110f;
+  font-size: 1rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.grg-back-btn:hover {
+  background: #333a2f;
+}
+
+.grg-title-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.95;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+
+.grg-kicker {
+  font-family: var(--font-inter), sans-serif;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #e6c667;
+}
+
+.grg-title-badge strong {
+  font-size: clamp(1.3rem, 2.6vw, 1.85rem);
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fff;
+}
+
+.grg-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.grg-loadout-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: rgba(18, 22, 17, 0.88);
+  border: 2.5px solid #14110f;
+  font-size: 0.88rem;
+  letter-spacing: 0.05em;
+  color: #dce4d3;
+  white-space: nowrap;
+}
+
+.grg-loadout-pill strong {
+  color: #ffe17a;
+}
+
+.grg-loadout-pill small {
+  margin-left: 4px;
+  font-family: var(--font-inter), sans-serif;
+  font-size: 0.66rem;
+  color: #aeb8a4;
+}
+
+.grg-play-btn {
+  padding: 9px 24px;
+  background: linear-gradient(180deg, #ff7a33, #d84718);
+  color: #fff;
+  border: 3px solid #14110f;
+  box-shadow: 0 4px 0 #14110f;
+  font-size: 1.2rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+.grg-play-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.grg-hint {
+  align-self: center;
+  margin-top: auto;
+  margin-bottom: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(14, 18, 14, 0.68);
+  font-family: var(--font-inter), sans-serif;
+  font-size: 0.68rem;
+  color: #dce4d2;
+  letter-spacing: 0.04em;
+}
+
+.grg-dock {
+  pointer-events: auto;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 14px;
+  padding: 10px clamp(10px, 2vw, 22px) calc(12px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, rgba(16, 20, 16, 0.9), rgba(10, 13, 10, 0.97));
+  border-top: 3.5px solid #14110f;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.55);
+  overflow-x: auto;
+}
+
+.grg-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.grg-group-label {
+  font-family: var(--font-barlow-condensed), Impact, sans-serif;
+  font-size: 0.85rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: #e6c667;
+  padding-left: 2px;
+}
+
+.grg-strip {
+  display: flex;
+  gap: 8px;
+}
+
+.grg-divider {
+  width: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 4px 0;
+  flex: 0 0 2px;
+}
+
+.grg-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 104px;
+  padding: 7px 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 2.5px solid #14110f;
+  color: #edf2e6;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.grg-card:hover {
+  background: rgba(255, 255, 255, 0.14);
+  transform: translateY(-2px);
+}
+
+.grg-card.active {
+  background: linear-gradient(180deg, rgba(255, 225, 122, 0.3), rgba(226, 157, 38, 0.22));
+  border-color: #ffe17a;
+  box-shadow: 0 0 0 1px #14110f, inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.grg-svg {
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5));
+}
+
+.grg-card strong {
+  font-size: 0.92rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.grg-card.active strong {
+  color: #ffe17a;
+}
+
+.grg-card small {
+  font-family: var(--font-inter), sans-serif;
+  font-size: 0.6rem;
+  color: #bfc8b4;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+  .grg-loadout-pill {
+    display: none;
+  }
+  .grg-dock {
+    justify-content: flex-start;
+  }
+  .grg-card {
+    min-width: 88px;
+    padding: 6px 7px;
+  }
+  .grg-svg {
+    width: 48px;
+    height: 27px;
+  }
+}
+
+@media (max-height: 540px) {
+  .grg-topbar {
+    padding-top: calc(6px + env(safe-area-inset-top, 0px));
+    padding-bottom: 4px;
+  }
+  .grg-hint {
+    display: none;
+  }
+  .grg-dock {
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+    gap: 10px;
+  }
+  .grg-card {
+    min-width: 78px;
+    padding: 4px 6px;
+  }
+  .grg-svg {
+    width: 42px;
+    height: 24px;
+  }
+  .grg-card strong {
+    font-size: 0.78rem;
+  }
+  .grg-card small {
+    font-size: 0.54rem;
+  }
+}
+
 .arc-lobby .arc-drawer-close {
   width: 28px;
   height: 28px;

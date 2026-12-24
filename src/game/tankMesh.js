@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildTurretForWeapon } from "@/game/tankCatalog";
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -7,7 +8,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
  * Uses local geometry and material caches so all 144 track links, bolts, vents,
  * and wheel rims share just a handful of GPU buffers and materials.
  */
-export function buildShowcaseTank(color = 0x59683a) {
+export function buildShowcaseTank(color = 0x59683a, weaponIndex = 0) {
   const matCache = new Map();
   const boxCache = new Map();
   const cylCache = new Map();
@@ -67,59 +68,8 @@ export function buildShowcaseTank(color = 0x59683a) {
     return makeMesh(g, hex, 0, 0, 0, parent);
   };
 
-  const buildPlayerTurret = (t, gun, hullColor) => {
-    t.children.slice().forEach((c) => {
-      if (c !== gun) t.remove(c);
-    });
-    gun.clear();
-    const dark = 0x252822;
-    const trim = 0x454c38;
-    const steel = 0x6d705f;
-    const slab = (pts, h, c, y) => {
-      const sh = new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], p[1])));
-      const g = new THREE.ExtrudeGeometry(sh, {
-        depth: h,
-        bevelEnabled: true,
-        bevelThickness: 0.07,
-        bevelSize: 0.07,
-        bevelSegments: 1,
-      });
-      g.rotateX(Math.PI / 2);
-      g.translate(0, h, 0);
-      return makeMesh(g, c, 0, y, 0, t);
-    };
-    addCyl(1, 1.05, 0.14, dark, 0, 0.03, -0.1, t, 16);
-    slab([[-0.32, 1.4], [0.32, 1.4], [1.15, 0.45], [1.08, -0.85], [-1.08, -0.85], [-1.15, 0.45]], 0.4, hullColor, 0.1);
-    slab([[-0.26, 0.95], [0.26, 0.95], [0.78, 0.3], [0.74, -0.75], [-0.74, -0.75], [-0.78, 0.3]], 0.16, trim, 0.54);
-    slab([[-0.92, -0.9], [0.92, -0.9], [0.8, -1.65], [-0.8, -1.65]], 0.34, hullColor, 0.17);
-    for (let i = 0; i < 6; i++) addBox(0.05, 0.26, 0.05, dark, -0.62 + i * 0.25, 0.34, -1.76, t);
-    for (const s of [-1, 1]) {
-      const cheek = addBox(0.12, 0.34, 1.05, trim, s * 0.78, 0.33, 0.86, t);
-      cheek.rotation.y = -s * 0.72;
-      addBox(0.34, 0.34, 0.95, dark, s * 1.32, 0.38, -0.3, t);
-      for (const dx of [-0.08, 0.08]) {
-        for (const dy of [-0.08, 0.08]) {
-          addCyl(0.06, 0.06, 0.05, 0x8a2f22, s * 1.32 + dx, 0.38 + dy, 0.19, t, 8).rotation.x = Math.PI / 2;
-        }
-      }
-      for (let i = 0; i < 3; i++) {
-        const d = addCyl(0.055, 0.055, 0.22, steel, s * (0.86 + i * 0.02), 0.68, 0.05 - i * 0.18, t, 8);
-        d.rotation.z = -s * 0.6;
-      }
-      addCyl(0.015, 0.025, 1.5, dark, s * 0.68, 1.35, -1.4, t, 5);
-    }
-    addCyl(0.3, 0.34, 0.14, hullColor, -0.36, 0.83, -0.35, t, 10);
-    addCyl(0.2, 0.22, 0.05, dark, -0.36, 0.92, -0.35, t, 10);
-    addBox(0.3, 0.26, 0.34, dark, 0.4, 0.87, 0.1, t);
-    addBox(0.2, 0.11, 0.02, 0x4fd6e8, 0.4, 0.89, 0.28, t);
-    addBox(0.56, 0.38, 0.42, trim, 0, 0.32, 1.45, t);
-    addCyl(0.2, 0.2, 0.8, trim, 0, -0.45, 0, gun, 8);
-    addCyl(0.25, 0.25, 0.5, hullColor, 0, 0.4, 0, gun, 10);
-    for (const y of [-0.82, -0.06, 0.8]) addCyl(0.215, 0.215, 0.07, dark, 0, y, 0, gun, 10);
-    addBox(0.42, 0.44, 0.34, dark, 0, 1.3, 0, gun);
-    for (const s of [-1, 1]) {
-      for (const y of [1.23, 1.37]) addBox(0.03, 0.07, 0.26, steel, s * 0.22, y, 0, gun);
-    }
+  const buildPlayerTurret = (t, gun, hullColor, wIdx) => {
+    buildTurretForWeapon(t, gun, hullColor, wIdx, { addBox, addCyl, makeMesh });
   };
 
   const g = new THREE.Group();
@@ -258,14 +208,19 @@ export function buildShowcaseTank(color = 0x59683a) {
     addBox(0.035, 0.035, 0.72, 0x8a8977, -0.48 + i * 0.32, 1.59, -1.95, g).rotation.y = 0.04;
   }
 
-  buildPlayerTurret(t, gun, color);
-  for (let i = 0; i < 6; i++) {
-    const px = rnd(-0.5, 0.5);
-    const pz = rnd(-0.5, 0.5);
-    addBox(rnd(0.08, 0.18), 0.012, rnd(0.08, 0.2), i % 2 ? 0x777766 : 0x3e4639, px, 0.72, pz, t).rotation.y = rnd(-0.7, 0.7);
-  }
+  const setTurret = (wIdx, nextColor = color) => {
+    buildPlayerTurret(t, gun, nextColor, wIdx);
+    if (wIdx === 0) {
+      for (let i = 0; i < 6; i++) {
+        const px = rnd(-0.5, 0.5);
+        const pz = rnd(-0.5, 0.5);
+        addBox(rnd(0.08, 0.18), 0.012, rnd(0.08, 0.2), i % 2 ? 0x777766 : 0x3e4639, px, 0.72, pz, t).rotation.y = rnd(-0.7, 0.7);
+      }
+    }
+  };
+  setTurret(weaponIndex, color);
 
   t.position.y = 1.5;
   g.add(t);
-  return { g, t, gun };
+  return { g, t, gun, setTurret };
 }

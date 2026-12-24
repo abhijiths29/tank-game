@@ -109,6 +109,9 @@ button:active{transform:translateY(1px)}
 #fire{background:rgba(217,50,31,.32)!important;border:2px solid rgba(255,255,255,.32)!important;box-shadow:0 4px 18px rgba(0,0,0,.18)!important;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);opacity:.78}
 #fire:active{opacity:1;background:rgba(217,50,31,.62)!important}
 html.is-touch-device #wb{display:none!important}
+body.single-turret-match #weaponBar,
+body.single-turret-match #wb,
+body.single-turret-match #wheel{display:none!important}
 @media (pointer:coarse),(max-width:760px){
  #wb{display:none!important}
  #sr{display:none!important}
@@ -168,6 +171,9 @@ html.is-touch-device #wb{display:none!important}
    and tank stay unobstructed on every screen size.
    ===================================================================== */
 html.is-touch-device #wb{display:none!important}
+body.single-turret-match #weaponBar,
+body.single-turret-match #wb,
+body.single-turret-match #wheel{display:none!important}
 @media (pointer:coarse),(max-width:760px){
   #wb{display:none!important}
 }
