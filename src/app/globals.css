@@ -161,3 +161,316 @@ html.is-touch-device #wb{display:none!important}
   #life{top:calc(38px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:min(150px,38vw)}
   button,.stick{-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
 }
+
+/* =====================================================================
+   Responsive Touch HUD (iPad & Mobile Portrait/Landscape)
+   Eliminates overlaps and keeps controls compact so the battlefield
+   and tank stay unobstructed on every screen size.
+   ===================================================================== */
+html.is-touch-device #wb{display:none!important}
+@media (pointer:coarse),(max-width:760px){
+  #wb{display:none!important}
+}
+
+/* Tablet / iPad & touch base scaling (tall screens > 540px) */
+html.is-touch-device #pb,
+html.is-touch-device #snd{
+  width:36px!important;
+  height:36px!important;
+  border-radius:10px!important;
+}
+@media (pointer:coarse){
+  #pb,#snd{
+    width:36px!important;
+    height:36px!important;
+    border-radius:10px!important;
+  }
+}
+@media (pointer:coarse) and (min-height:541px){
+  #map{
+    width:118px!important;
+    height:118px!important;
+    right:calc(12px + env(safe-area-inset-right,0px))!important;
+    top:calc(12px + env(safe-area-inset-top,0px))!important;
+  }
+  #pb{
+    right:calc(12px + env(safe-area-inset-right,0px) + 118px + 8px)!important;
+    left:auto!important;
+    top:calc(14px + env(safe-area-inset-top,0px))!important;
+    width:36px!important;
+    height:36px!important;
+  }
+  #snd{
+    right:calc(12px + env(safe-area-inset-right,0px) + 118px + 8px)!important;
+    left:auto!important;
+    top:calc(56px + env(safe-area-inset-top,0px))!important;
+    width:36px!important;
+    height:36px!important;
+  }
+  #pb svg,#snd svg{width:19px;height:19px}
+  #lives{
+    left:calc(10px + env(safe-area-inset-left,0px))!important;
+    right:auto!important;
+    transform:none!important;
+    top:calc(96px + env(safe-area-inset-top,0px))!important;
+    gap:6px!important;
+    padding:4px 9px!important;
+  }
+  #lives .life-icon{font-size:18px!important}
+  #sl{
+    width:96px!important;
+    height:96px!important;
+    left:calc(18px + env(safe-area-inset-left,0px))!important;
+    bottom:calc(18px + env(safe-area-inset-bottom,0px))!important;
+  }
+  #sl i{
+    width:40px!important;
+    height:40px!important;
+    left:calc(50% - 20px)!important;
+    top:calc(50% - 20px)!important;
+  }
+  #fire{
+    width:72px!important;
+    height:72px!important;
+    right:calc(20px + env(safe-area-inset-right,0px))!important;
+    bottom:calc(22px + env(safe-area-inset-bottom,0px))!important;
+    font-size:12px!important;
+  }
+  #life{
+    top:auto!important;
+    bottom:calc(14px + env(safe-area-inset-bottom,0px))!important;
+    left:50%!important;
+    transform:translateX(-50%)!important;
+    width:min(210px,42vw)!important;
+    height:16px!important;
+  }
+  #life b{font-size:10px!important;line-height:16px!important}
+  #gb{
+    top:auto!important;
+    bottom:calc(35px + env(safe-area-inset-bottom,0px))!important;
+    left:50%!important;
+    transform:translateX(-50%)!important;
+    width:min(210px,42vw)!important;
+    height:13px!important;
+  }
+  #gb b{font-size:9px!important;line-height:13px!important}
+  #weaponBar{
+    bottom:calc(54px + env(safe-area-inset-bottom,0px))!important;
+    gap:5px!important;
+    padding:4px!important;
+    border-radius:11px!important;
+  }
+  #weaponBar button{
+    width:50px!important;
+    height:42px!important;
+    gap:1px!important;
+    border-radius:8px!important;
+  }
+  #weaponBar button .weaponGlyph{font-size:17px!important}
+  #weaponBar button small{font-size:7px!important}
+}
+
+/* Mobile / Phone Landscape (short screens <= 540px tall) */
+@media (max-height:540px){
+  #wb{display:none!important}
+  #info{
+    left:calc(8px + env(safe-area-inset-left,0px))!important;
+    top:calc(6px + env(safe-area-inset-top,0px))!important;
+    padding:4px 8px!important;
+    font-size:10px!important;
+    line-height:1.25!important;
+    border-radius:8px!important;
+    max-width:34vw!important;
+  }
+  #lives{
+    left:calc(8px + env(safe-area-inset-left,0px))!important;
+    right:auto!important;
+    transform:none!important;
+    top:calc(56px + env(safe-area-inset-top,0px))!important;
+    gap:4px!important;
+    padding:3px 7px!important;
+  }
+  #lives .life-icon{font-size:14px!important}
+  #spawnShield{
+    left:calc(8px + env(safe-area-inset-left,0px))!important;
+    top:calc(82px + env(safe-area-inset-top,0px))!important;
+    padding:4px 8px!important;
+    font-size:9px!important;
+  }
+  #navBar{
+    top:calc(4px + env(safe-area-inset-top,0px))!important;
+    gap:4px!important;
+    padding:3px 6px!important;
+    border-radius:9px!important;
+    max-width:56vw!important;
+  }
+  #navBrand{display:none!important}
+  #navTabs{gap:2px!important}
+  .navTab{
+    min-height:24px!important;
+    padding:0 6px!important;
+    font-size:9px!important;
+    gap:3px!important;
+  }
+  .navTabIcon{font-size:11px!important}
+  .navCompassTab{padding-left:6px!important}
+  .navCompassTab strong{font-size:10px!important}
+  .navRouteTab{max-width:96px!important}
+  .navRouteTab #navStatus{max-width:74px!important;font-size:8px!important}
+  #navBar .navStop{
+    padding:4px 7px!important;
+    font-size:8px!important;
+  }
+  #sbar{
+    top:calc(33px + env(safe-area-inset-top,0px))!important;
+    padding:2px 6px!important;
+    font-size:9px!important;
+    gap:6px!important;
+  }
+  #topen{display:none!important}
+  #map{
+    width:82px!important;
+    height:82px!important;
+    right:calc(8px + env(safe-area-inset-right,0px))!important;
+    top:calc(6px + env(safe-area-inset-top,0px))!important;
+    border-radius:12px!important;
+  }
+  #pb{
+    right:calc(8px + env(safe-area-inset-right,0px) + 82px + 6px)!important;
+    left:auto!important;
+    top:calc(6px + env(safe-area-inset-top,0px))!important;
+    width:30px!important;
+    height:30px!important;
+    border-radius:8px!important;
+  }
+  #snd{
+    right:calc(8px + env(safe-area-inset-right,0px) + 82px + 6px)!important;
+    left:auto!important;
+    top:calc(40px + env(safe-area-inset-top,0px))!important;
+    width:30px!important;
+    height:30px!important;
+    border-radius:8px!important;
+  }
+  #pb svg,#snd svg{width:15px!important;height:15px!important}
+  #sl{
+    width:82px!important;
+    height:82px!important;
+    left:calc(12px + env(safe-area-inset-left,0px))!important;
+    bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;
+    border-width:1.5px!important;
+  }
+  #sl i{
+    width:34px!important;
+    height:34px!important;
+    left:calc(50% - 17px)!important;
+    top:calc(50% - 17px)!important;
+  }
+  #fire{
+    width:62px!important;
+    height:62px!important;
+    right:calc(16px + env(safe-area-inset-right,0px))!important;
+    bottom:calc(14px + env(safe-area-inset-bottom,0px))!important;
+    font-size:10px!important;
+    padding:0!important;
+  }
+  #life{
+    top:auto!important;
+    bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;
+    left:50%!important;
+    transform:translateX(-50%)!important;
+    width:min(176px,34vw)!important;
+    height:13px!important;
+    border-width:1px!important;
+  }
+  #life b{font-size:9px!important;line-height:13px!important}
+  #gb{
+    top:auto!important;
+    bottom:calc(25px + env(safe-area-inset-bottom,0px))!important;
+    left:50%!important;
+    transform:translateX(-50%)!important;
+    width:min(176px,34vw)!important;
+    height:11px!important;
+    border-width:1px!important;
+  }
+  #gb b{font-size:8px!important;line-height:11px!important}
+  #weaponBar{
+    bottom:calc(41px + env(safe-area-inset-bottom,0px))!important;
+    gap:3px!important;
+    padding:3px!important;
+    border-radius:9px!important;
+  }
+  #weaponBar button{
+    width:40px!important;
+    height:34px!important;
+    padding:2px!important;
+    gap:1px!important;
+    border-radius:7px!important;
+  }
+  #weaponBar button .weaponGlyph{font-size:14px!important}
+  #weaponBar button small{font-size:6px!important;letter-spacing:.04em!important}
+}
+
+/* Mobile / Phone Portrait (narrow screens <= 600px wide & tall) */
+@media (max-width:600px) and (min-height:541px){
+  #map{
+    width:88px!important;
+    height:88px!important;
+    right:calc(8px + env(safe-area-inset-right,0px))!important;
+    top:calc(8px + env(safe-area-inset-top,0px))!important;
+  }
+  #pb{
+    right:calc(8px + env(safe-area-inset-right,0px) + 88px + 6px)!important;
+    top:calc(10px + env(safe-area-inset-top,0px))!important;
+    width:32px!important;
+    height:32px!important;
+  }
+  #snd{
+    right:calc(8px + env(safe-area-inset-right,0px) + 88px + 6px)!important;
+    top:calc(48px + env(safe-area-inset-top,0px))!important;
+    width:32px!important;
+    height:32px!important;
+  }
+  #pb svg,#snd svg{width:17px!important;height:17px!important}
+  #sl{
+    width:86px!important;
+    height:86px!important;
+    left:calc(10px + env(safe-area-inset-left,0px))!important;
+    bottom:calc(14px + env(safe-area-inset-bottom,0px))!important;
+  }
+  #sl i{
+    width:36px!important;
+    height:36px!important;
+    left:calc(50% - 18px)!important;
+    top:calc(50% - 18px)!important;
+  }
+  #fire{
+    width:68px!important;
+    height:68px!important;
+    right:calc(14px + env(safe-area-inset-right,0px))!important;
+    bottom:calc(18px + env(safe-area-inset-bottom,0px))!important;
+    font-size:11px!important;
+  }
+  #life{
+    top:auto!important;
+    bottom:calc(108px + env(safe-area-inset-bottom,0px))!important;
+    width:min(190px,54vw)!important;
+    height:15px!important;
+  }
+  #gb{
+    top:auto!important;
+    bottom:calc(127px + env(safe-area-inset-bottom,0px))!important;
+    width:min(190px,54vw)!important;
+    height:12px!important;
+  }
+  #weaponBar{
+    bottom:calc(144px + env(safe-area-inset-bottom,0px))!important;
+    gap:4px!important;
+    padding:4px!important;
+  }
+  #weaponBar button{
+    width:44px!important;
+    height:38px!important;
+  }
+  #weaponBar button .weaponGlyph{font-size:15px!important}
+  #weaponBar button small{font-size:6.5px!important}
+}
