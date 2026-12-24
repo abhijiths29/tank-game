@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { TANK_HULLS, TURRET_DESIGNS } from "@/game/tankCatalog";
 
-export type WeatherPreference = "AUTO" | "SUNNY" | "RAIN" | "FOG" | "SNOW";
+export type WeatherPreference = "AUTO" | "SUNRISE" | "SUNNY" | "RAIN" | "FOG" | "SNOW" | "SUNSET";
 export type TurretControlMode = "keyboard" | "mouse";
 export type LobbyDrawer = "none" | "tanks" | "settings" | "controls";
 
@@ -140,10 +140,12 @@ function TurretLogo({ index }: { index: number }) {
 
 const WEATHER_OPTIONS: { id: WeatherPreference; label: string }[] = [
   { id: "AUTO", label: "AUTO" },
+  { id: "SUNRISE", label: "SUNRISE" },
   { id: "SUNNY", label: "SUNNY" },
   { id: "RAIN", label: "RAIN" },
   { id: "FOG", label: "FOG" },
   { id: "SNOW", label: "SNOW" },
+  { id: "SUNSET", label: "SUNSET" },
 ];
 
 export default function GameLobby({

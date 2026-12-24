@@ -288,14 +288,53 @@ if(preloaded['mud:color']){
     scene.add(m);
   });
 }
-const sky=new THREE.SphereGeometry(950,24,12),sp=sky.attributes.position,sc=[];
-for(let i=0;i<sp.count;i++){C.set(0xe6d8c2).lerp(new THREE.Color(0x8fb4d6),step(0,110,sp.getY(i))).lerp(new THREE.Color(0x2f5f9e),step(90,520,sp.getY(i)));sc.push(C.r,C.g,C.b)}
-sky.setAttribute('color',new THREE.Float32BufferAttribute(sc,3));
-const dome=new THREE.Mesh(sky,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.BackSide,fog:false}));scene.add(dome);
-// Dynamic weather blends gradually between conditions instead of snapping instantly.
-const weatherNames=['SUNNY','RAIN','FOG','SNOW'];let weatherMode='SUNNY',weatherPref='AUTO',weatherClock=115,weatherBoost=0;
-const weatherNow={bg:new THREE.Color(0xa9c4d4),fog:new THREE.Color(0xb8ccda),near:150,far:520,light:.85,hemi:.75,rain:0,snow:0};
-let weatherTarget={...weatherNow,bg:weatherNow.bg.clone(),fog:weatherNow.fog.clone(),skyTint:new THREE.Color(0xffffff),cloudOpacity:.72,sunOpacity:1};weatherNow.skyTint=new THREE.Color(0xffffff);weatherNow.cloudOpacity=.72;weatherNow.sunOpacity=1;
+// Dynamic weather-aware atmospheric sky dome (horizon -> mid -> zenith + solar scatter glow).
+const skyUniforms={
+  uHorizon:{value:new THREE.Color(0xff843d)},
+  uMid:{value:new THREE.Color(0xc4586a)},
+  uZenith:{value:new THREE.Color(0x272452)},
+  uSunDir:{value:new THREE.Vector3(.82,.19,.54).normalize()},
+  uSunGlowColor:{value:new THREE.Color(0xffa44a)},
+  uSunGlowAmt:{value:.85},
+};
+const sky=new THREE.SphereGeometry(950,32,16);
+const domeMat=new THREE.ShaderMaterial({
+  uniforms:skyUniforms,
+  side:THREE.BackSide,
+  depthWrite:false,
+  fog:false,
+  vertexShader:`varying vec3 vDir;void main(){vDir=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader:`uniform vec3 uHorizon,uMid,uZenith,uSunDir,uSunGlowColor;uniform float uSunGlowAmt;varying vec3 vDir;
+  void main(){
+    float h=clamp(vDir.y,0.0,1.0);
+    vec3 col=mix(uHorizon,uMid,smoothstep(0.0,0.24,h));
+    col=mix(col,uZenith,smoothstep(0.18,0.78,h));
+    float sd=max(dot(normalize(vDir),normalize(uSunDir)),0.0);
+    col+=uSunGlowColor*(pow(sd,6.0)*0.42+pow(sd,32.0)*0.55)*uSunGlowAmt;
+    gl_FragColor=vec4(col,1.0);
+  }`,
+});
+const dome=new THREE.Mesh(sky,domeMat);scene.add(dome);
+// Natural day cycle: SUNRISE -> DAYTIME (SUNNY / RAIN / FOG / SNOW) -> SUNSET -> repeat.
+const weatherNames=['SUNRISE','SUNNY','RAIN','FOG','SNOW','SUNSET'];
+const daytimeWeatherNames=['SUNNY','RAIN','FOG','SNOW'];
+let weatherMode='SUNNY',weatherPref='AUTO',dayPhase='DAY',weatherClock=75,weatherBoost=0;
+const weatherNow={
+  bg:new THREE.Color(0xd27a4d),fog:new THREE.Color(0xcf784d),near:95,far:440,light:1.38,hemi:.58,rain:0,snow:0,
+  skyTint:new THREE.Color(0xffb584),cloudOpacity:.78,sunOpacity:1,
+  horizon:new THREE.Color(0xff803a),mid:new THREE.Color(0xc4566a),zenith:new THREE.Color(0x26244f),
+  sunColor:new THREE.Color(0xff8432),hemiSky:new THREE.Color(0xff9c70),hemiGround:new THREE.Color(0x3e2428),
+  sunDiscColor:new THREE.Color(0xffa93e),sunGlowColor:new THREE.Color(0xff5a22),sunGlowAmt:.9,sunGlowScale:1.9,
+  sunDir:new THREE.Vector3(.82,.19,.54).normalize(),
+};
+let weatherTarget={
+  ...weatherNow,
+  bg:weatherNow.bg.clone(),fog:weatherNow.fog.clone(),skyTint:weatherNow.skyTint.clone(),
+  horizon:weatherNow.horizon.clone(),mid:weatherNow.mid.clone(),zenith:weatherNow.zenith.clone(),
+  sunColor:weatherNow.sunColor.clone(),hemiSky:weatherNow.hemiSky.clone(),hemiGround:weatherNow.hemiGround.clone(),
+  sunDiscColor:weatherNow.sunDiscColor.clone(),sunGlowColor:weatherNow.sunGlowColor.clone(),
+  sunDir:weatherNow.sunDir.clone(),
+};
 // Rain uses tapered-looking short streaks; snow uses soft drifting flakes.
 const rainGeo=new THREE.BufferGeometry(),rainPositions=new Float32Array(650*2*3),rainBase=[];
 for(let i=0;i<650;i++){const x=rnd(-48,48),y=rnd(2,42),z=rnd(-48,48);rainBase.push([x,y,z]);const n=i*6;rainPositions.set([x,y,z,x-.16,y-.95,z-.06],n)}
@@ -365,8 +404,74 @@ const sunVisual=new THREE.Group();
 const sunDisc=new THREE.Mesh(new THREE.SphereGeometry(10,32,24),new THREE.MeshBasicMaterial({color:0xffe6a1,transparent:true,opacity:1,depthWrite:false,depthTest:false,fog:false}));sunVisual.add(sunDisc);
 const sunGlow=new THREE.Mesh(new THREE.SphereGeometry(22,32,24),new THREE.MeshBasicMaterial({color:0xffd77a,transparent:true,opacity:.26,depthWrite:false,depthTest:false,fog:false}));sunVisual.add(sunGlow);sunVisual.frustumCulled=false;sunVisual.renderOrder=6;scene.add(sunVisual);
 function setWeather(mode){
-  weatherMode=mode;const settings={SUNNY:{bg:0x9fc6df,fog:0xb8ccda,near:150,far:520,light:1.18,hemi:.68,rain:0,snow:0},RAIN:{bg:0x657783,fog:0x788993,near:55,far:260,light:.48,hemi:.52,rain:.9,snow:0},FOG:{bg:0x9ca9a5,fog:0xaeb9b2,near:10,far:115,light:.58,hemi:.64,rain:0,snow:0},SNOW:{bg:0xaabac7,fog:0xc4d0d8,near:48,far:220,light:.66,hemi:.72,rain:0,snow:.92}}[mode];
-  weatherTarget={...settings,bg:new THREE.Color(settings.bg),fog:new THREE.Color(settings.fog),skyTint:new THREE.Color(mode==='SUNNY'?0xffffff:mode==='RAIN'?0x66737f:mode==='FOG'?0xb8c0b9:0xe0e8ef),cloudOpacity:mode==='SUNNY'?.68:mode==='RAIN'?1:mode==='FOG'?.9:.96,sunOpacity:mode==='SUNNY'?1:mode==='RAIN'?.12:mode==='FOG'?.18:.38};$('info').dataset.weather=mode;
+  weatherMode=mode;
+  const settings={
+    SUNRISE:{
+      bg:0xe6ab8c,fog:0xe3b8a2,near:110,far:470,light:1.22,hemi:.66,rain:0,snow:0,
+      skyTint:0xffd4b5,cloudOpacity:.72,sunOpacity:1,
+      horizon:0xffb07c,mid:0xe89ca6,zenith:0x4b74b5,
+      sunColor:0xffc288,hemiSky:0xffd4be,hemiGround:0x4e3c34,
+      sunDiscColor:0xffe0a6,sunGlowColor:0xff9c5e,sunGlowAmt:.72,sunGlowScale:1.65,
+      sunDir:[-.80,.22,-.56],
+    },
+    SUNSET:{
+      bg:0xcf7245,fog:0xd47d4e,near:95,far:445,light:1.42,hemi:.56,rain:0,snow:0,
+      skyTint:0xffa878,cloudOpacity:.78,sunOpacity:1,
+      horizon:0xff7d36,mid:0xc2546a,zenith:0x24224d,
+      sunColor:0xff812e,hemiSky:0xff9c70,hemiGround:0x3e2428,
+      sunDiscColor:0xffb042,sunGlowColor:0xff5820,sunGlowAmt:.95,sunGlowScale:1.95,
+      sunDir:[.82,.19,.54],
+    },
+    SUNNY:{
+      bg:0x9fc6df,fog:0xb8ccda,near:150,far:520,light:1.18,hemi:.68,rain:0,snow:0,
+      skyTint:0xffffff,cloudOpacity:.68,sunOpacity:1,
+      horizon:0xe6d8c2,mid:0x8fb4d6,zenith:0x2f5f9e,
+      sunColor:0xffe2b0,hemiSky:0xe8f4ff,hemiGround:0x4a3c28,
+      sunDiscColor:0xffe6a1,sunGlowColor:0xffd77a,sunGlowAmt:.25,sunGlowScale:1.0,
+      sunDir:[.64,.61,.47],
+    },
+    RAIN:{
+      bg:0x657783,fog:0x788993,near:55,far:260,light:.48,hemi:.52,rain:.9,snow:0,
+      skyTint:0x66737f,cloudOpacity:1,sunOpacity:.12,
+      horizon:0x7d8a92,mid:0x586670,zenith:0x2c3640,
+      sunColor:0xb8c8d4,hemiSky:0x8ea0ad,hemiGround:0x2f3530,
+      sunDiscColor:0xd4dee4,sunGlowColor:0x9eb0ba,sunGlowAmt:.08,sunGlowScale:.9,
+      sunDir:[.64,.61,.47],
+    },
+    FOG:{
+      bg:0x9ca9a5,fog:0xaeb9b2,near:10,far:115,light:.58,hemi:.64,rain:0,snow:0,
+      skyTint:0xb8c0b9,cloudOpacity:.9,sunOpacity:.18,
+      horizon:0xbec6be,mid:0x9aa6a0,zenith:0x62706d,
+      sunColor:0xdce0d5,hemiSky:0xc2ccc5,hemiGround:0x44483f,
+      sunDiscColor:0xebeae0,sunGlowColor:0xcfd2c4,sunGlowAmt:.12,sunGlowScale:1.1,
+      sunDir:[.64,.55,.47],
+    },
+    SNOW:{
+      bg:0xaabac7,fog:0xc4d0d8,near:48,far:220,light:.66,hemi:.72,rain:0,snow:.92,
+      skyTint:0xe0e8ef,cloudOpacity:.96,sunOpacity:.38,
+      horizon:0xd8e2e8,mid:0xa8bccb,zenith:0x5c758c,
+      sunColor:0xeef4fa,hemiSky:0xdce9f2,hemiGround:0x5b646a,
+      sunDiscColor:0xf6f9fc,sunGlowColor:0xcce0ee,sunGlowAmt:.18,sunGlowScale:1.05,
+      sunDir:[.64,.52,.47],
+    },
+  }[mode]||null;
+  if(!settings)return;
+  weatherTarget={
+    ...settings,
+    bg:new THREE.Color(settings.bg),
+    fog:new THREE.Color(settings.fog),
+    skyTint:new THREE.Color(settings.skyTint),
+    horizon:new THREE.Color(settings.horizon),
+    mid:new THREE.Color(settings.mid),
+    zenith:new THREE.Color(settings.zenith),
+    sunColor:new THREE.Color(settings.sunColor),
+    hemiSky:new THREE.Color(settings.hemiSky),
+    hemiGround:new THREE.Color(settings.hemiGround),
+    sunDiscColor:new THREE.Color(settings.sunDiscColor),
+    sunGlowColor:new THREE.Color(settings.sunGlowColor),
+    sunDir:new THREE.Vector3(...settings.sunDir).normalize(),
+  };
+  $('info').dataset.weather=mode;
 }
 // Render directly to the antialiased canvas for locked high FPS across laptops & tablets.
 // (Multi-pass MSAA bloom/grade offscreen targets are disabled by default to avoid 3x-5x GPU stalls.)
@@ -380,16 +485,54 @@ void fxOn;
 function updateWeather(dt){
   if(weatherPref==='AUTO'){
     weatherClock-=dt;
-    if(weatherClock<=0){setWeather(weatherNames[(weatherNames.indexOf(weatherMode)+1+Math.floor(Math.random()*3))%weatherNames.length]);weatherClock=rnd(190,280)}
+    if(weatherClock<=0){
+      if(dayPhase==='SUNRISE'){
+        // After sunrise, move into daytime (sunny, rain, fog, or snow).
+        dayPhase='DAY';
+        const pickDay=Math.random()<0.45?'SUNNY':daytimeWeatherNames[Math.floor(Math.random()*daytimeWeatherNames.length)];
+        setWeather(pickDay);
+        weatherClock=rnd(85,125);
+      }else if(dayPhase==='DAY'){
+        // Chance to shift daytime weather once before moving to sunset.
+        if(Math.random()<0.35){
+          const others=daytimeWeatherNames.filter(n=>n!==weatherMode);
+          setWeather(others[Math.floor(Math.random()*others.length)]);
+          weatherClock=rnd(60,90);
+        }else{
+          dayPhase='SUNSET';
+          setWeather('SUNSET');
+          weatherClock=rnd(70,95);
+        }
+      }else{
+        // After sunset, begin a fresh sunrise.
+        dayPhase='SUNRISE';
+        setWeather('SUNRISE');
+        weatherClock=rnd(55,75);
+      }
+    }
   }
   const tau=weatherBoost>0?.45:32;
   if(weatherBoost>0)weatherBoost=Math.max(0,weatherBoost-dt);
   const blend=1-Math.exp(-dt/tau);weatherNow.bg.lerp(weatherTarget.bg,blend);weatherNow.fog.lerp(weatherTarget.fog,blend);
-  for(const key of ['near','far','light','hemi','rain','snow','cloudOpacity','sunOpacity'])weatherNow[key]+=(weatherTarget[key]-weatherNow[key])*blend;
-  weatherNow.skyTint.lerp(weatherTarget.skyTint,blend);dome.material.color.copy(weatherNow.skyTint);cloudUniforms.uOpacity.value=weatherNow.cloudOpacity;cloudUniforms.uCoverage.value=weatherMode==='SUNNY'?.42:weatherMode==='RAIN'?1.9:weatherMode==='FOG'?.58:.72;cloudUniforms.uTint.value.copy(weatherNow.skyTint);cloudUniforms.uTime.value=tickTime*.001;sunDisc.material.opacity=weatherNow.sunOpacity;sunGlow.material.opacity=.22*weatherNow.sunOpacity;
+  for(const key of ['near','far','light','hemi','rain','snow','cloudOpacity','sunOpacity','sunGlowAmt','sunGlowScale'])weatherNow[key]+=(weatherTarget[key]-weatherNow[key])*blend;
+  for(const ck of ['skyTint','horizon','mid','zenith','sunColor','hemiSky','hemiGround','sunDiscColor','sunGlowColor'])weatherNow[ck].lerp(weatherTarget[ck],blend);
+  weatherNow.sunDir.lerp(weatherTarget.sunDir,blend).normalize();
+  skyUniforms.uHorizon.value.copy(weatherNow.horizon);
+  skyUniforms.uMid.value.copy(weatherNow.mid);
+  skyUniforms.uZenith.value.copy(weatherNow.zenith);
+  skyUniforms.uSunDir.value.copy(weatherNow.sunDir);
+  skyUniforms.uSunGlowColor.value.copy(weatherNow.sunGlowColor);
+  skyUniforms.uSunGlowAmt.value=weatherNow.sunGlowAmt;
+  sun.color.copy(weatherNow.sunColor);
+  hemi.color.copy(weatherNow.hemiSky);
+  hemi.groundColor.copy(weatherNow.hemiGround);
+  sunDisc.material.color.copy(weatherNow.sunDiscColor);
+  sunGlow.material.color.copy(weatherNow.sunGlowColor);
+  sunGlow.scale.setScalar(weatherNow.sunGlowScale);
+  cloudUniforms.uOpacity.value=weatherNow.cloudOpacity;cloudUniforms.uCoverage.value=weatherMode==='SUNSET'?.52:weatherMode==='SUNRISE'?.46:weatherMode==='SUNNY'?.42:weatherMode==='RAIN'?1.9:weatherMode==='FOG'?.58:.72;cloudUniforms.uTint.value.copy(weatherNow.skyTint);cloudUniforms.uSunDir.value.copy(weatherNow.sunDir);cloudUniforms.uTime.value=tickTime*.001;sunDisc.material.opacity=weatherNow.sunOpacity;sunGlow.material.opacity=(weatherMode==='SUNSET'?.42:weatherMode==='SUNRISE'?.34:.22)*weatherNow.sunOpacity;
   scene.background.copy(weatherNow.bg);scene.fog.color.copy(weatherNow.fog);scene.fog.near=weatherNow.near;scene.fog.far=weatherNow.far;sun.intensity=weatherNow.light;hemi.intensity=weatherNow.hemi;
-  if(toonGrass)toonGrass.syncFog(scene.fog,weatherNow.light);
-  if(toonGrassFar)toonGrassFar.syncFog(scene.fog,weatherNow.light);
+  if(toonGrass)toonGrass.syncFog(scene.fog,weatherNow.light,weatherNow.sunColor,weatherNow.sunDir);
+  if(toonGrassFar)toonGrassFar.syncFog(scene.fog,weatherNow.light,weatherNow.sunColor,weatherNow.sunDir);
   rain.material.opacity=weatherNow.rain;snow.material.opacity=weatherNow.snow;rain.visible=weatherNow.rain>.015;snow.visible=weatherNow.snow>.015;
   if(ac&&rainGain)rainGain.gain.setTargetAtTime(muted?0:weatherNow.rain*.19,ac.currentTime,.45);
   // Lightning only occurs during rain; staggered double flashes mimic a thunderstorm.
@@ -405,10 +548,8 @@ function updateWeather(dt){
     if(lightningFlash<=0){lightningLight.intensity=0;lightningMat.opacity=0;lightningBolt.visible=false;lightningPeak=0;$('flash').style.opacity=0}
   }
 
-  // Keep the sun in front of the camera in both the start menu and gameplay.
-  // Render it above the cloud layer so it cannot disappear behind the cloud shell.
-  const sunDirection=new V(.64,.61,.47).normalize();
-  sunVisual.position.copy(cam.position).addScaledVector(sunDirection,285);
+  // Keep the sun aligned with the active weather elevation (low golden-hour sun in SUNSET).
+  sunVisual.position.copy(cam.position).addScaledVector(weatherNow.sunDir,285);
   sunVisual.lookAt(cam.position);
   if(me){const p=me.g.position;rain.position.set(p.x,0,p.z);snow.position.set(p.x,0,p.z);
     if(weatherNow.rain>.015){for(let i=0;i<rainBase.length;i++){let b=rainBase[i],y=b[1]-dt*34,x=b[0]-dt*5;if(y<0){b[0]=rnd(-48,48);b[1]=rnd(25,43);b[2]=rnd(-48,48);x=b[0];y=b[1]}else b[1]=y;const n=i*6;rainPositions.set([x,y,b[2],x-.16,y-.95,b[2]-.06],n)}rainGeo.attributes.position.needsUpdate=true}
@@ -2207,8 +2348,9 @@ R.setAnimationLoop(t=>{
   }
   // Tree chunks use Three.js camera-frustum culling; off-screen forest chunks are not drawn.
   // Keep the sun target valid in both the menu preview and active gameplay.
+  // Uses weatherNow.sunDir so SUNSET casts long dramatic golden-hour shadows.
   const sunFocus=me?me.g.position:new V(145,0,95);
-  sun.position.set(sunFocus.x+60,sunFocus.y+58,sunFocus.z+45);
+  sun.position.copy(sunFocus).addScaledVector(weatherNow.sunDir,95);
   sun.target.position.copy(sunFocus);
   draw()
 });
@@ -2248,8 +2390,12 @@ _interval(()=>{
   const setWeatherPreference=(mode)=>{
     weatherPref=mode;
     if(mode==='AUTO'){
-      weatherClock=rnd(80,140);
+      dayPhase='SUNRISE';
+      setWeather('SUNRISE');
+      weatherClock=rnd(55,75);
+      weatherBoost=2.0;
     }else{
+      dayPhase=mode==='SUNRISE'?'SUNRISE':mode==='SUNSET'?'SUNSET':'DAY';
       setWeather(mode);
       weatherBoost=2.2;
     }

@@ -256,6 +256,7 @@ export function createToonGrassField({
     uTranslucencyColor: { value: new THREE.Color(1.0, 0.96, 0.58) },
     uTipHighlight: { value: 0.16 },
     uSunDir: { value: new THREE.Vector3(0.64, 0.61, 0.47).normalize() },
+    uLightColor: { value: new THREE.Color(1.0, 1.0, 1.0) },
     uLightIntensity: { value: 1.18 },
     // Gentle upright wind sway so blades stand tall and spiky like the reference
     uWindDir: { value: new THREE.Vector2(Math.cos(30 * Math.PI / 180), Math.sin(30 * Math.PI / 180)) },
@@ -493,6 +494,7 @@ export function createToonGrassField({
       uniform vec3 uTranslucencyColor;
       uniform float uTipHighlight;
       uniform vec3 uSunDir;
+      uniform vec3 uLightColor;
       uniform float uLightIntensity;
       uniform vec3 uFogColor;
       uniform float uFogNear;
@@ -521,12 +523,13 @@ export function createToonGrassField({
 
         vec3 shade = vColor * uShadowColor;
         vec3 lit = vColor * mix(uShadowColor, vec3(1.0), band);
-        vec3 col = mix(shade, lit, 0.92) * max(0.55, uLightIntensity * 0.92);
+        vec3 lightTint = mix(vec3(1.0), uLightColor, 0.78);
+        vec3 col = mix(shade, lit, 0.92) * lightTint * max(0.55, uLightIntensity * 0.92);
 
         // Replace hard step(0.5, d) with smoothstep to stop tip highlight strobing
-        col += uTipHighlight * vTip * vTip * smoothstep(0.32, 0.82, d) * vColor * 0.5;
+        col += uTipHighlight * vTip * vTip * smoothstep(0.32, 0.82, d) * vColor * lightTint * 0.52;
         float behind = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0);
-        col += uTranslucencyColor * behind * uTranslucency * vTip * 0.38;
+        col += uTranslucencyColor * uLightColor * behind * uTranslucency * vTip * 0.45;
 
         float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
         col = mix(col, uFogColor, fogFactor);
@@ -670,11 +673,13 @@ export function createToonGrassField({
     }
   };
 
-  const syncFog = (currentFog, lightIntensity = 1.15) => {
+  const syncFog = (currentFog, lightIntensity = 1.15, lightColor = null, sunDir = null) => {
     uniforms.uFogColor.value.copy(currentFog.color);
     uniforms.uFogNear.value = currentFog.near;
     uniforms.uFogFar.value = currentFog.far;
     uniforms.uLightIntensity.value = lightIntensity;
+    if (lightColor) uniforms.uLightColor.value.copy(lightColor);
+    if (sunDir) uniforms.uSunDir.value.copy(sunDir);
   };
 
   const dispose = () => {

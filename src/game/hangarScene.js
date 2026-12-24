@@ -179,7 +179,7 @@ export function mountHangarScene(host, initialLoadout = {}) {
   resize();
   window.addEventListener("resize", resize);
 
-  // Sunlit outdoor lighting matching the main map
+  // Natural bright daytime outdoor lighting matching the main map
   const hemi = new THREE.HemisphereLight(0xe8f4ff, 0x4a3c28, 0.85);
   scene.add(hemi);
 
@@ -522,6 +522,7 @@ export function mountHangarScene(host, initialLoadout = {}) {
         jitter: 1.0,
         enableTrail: false,
       });
+      lobbyGrass.syncFog(scene.fog, 1.18, new THREE.Color(0xffffff), new THREE.Vector3(0.64, 0.61, 0.47).normalize());
       natureGroup.add(lobbyGrass.mesh);
 
       extraDisposables.push(
