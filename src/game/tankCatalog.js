@@ -189,12 +189,15 @@ export function buildTurretForWeapon(t, gun, hullColor, weaponIndex, { addBox, a
     addBox(0.92, 0.34, 0.42, trim, 0, 0.32, 0.98, t);
     for (const s of [-0.26, 0.26]) {
       addBox(0.22, 0.56, 0.22, dark, s, -0.82, 0, gun);
-      addCyl(0.068, 0.075, 2.25, steel, s, 0.16, 0, gun, 10);
-      addCyl(0.095, 0.095, 0.52, dark, s, -0.45, 0, gun, 10);
+      const barrel = addCyl(0.068, 0.075, 2.25, steel, s, 0.16, 0, gun, 10);
+      barrel.userData.heatBarrel = true;
+      const shroud = addCyl(0.095, 0.095, 0.52, dark, s, -0.45, 0, gun, 10);
+      shroud.userData.heatBarrel = true;
       for (const y of [-0.62, -0.44, -0.26, 0.55, 1.05]) {
         addCyl(0.086, 0.086, 0.055, dark, s, y, 0, gun, 10);
       }
-      addCyl(0.09, 0.07, 0.18, dark, s, 1.34, 0, gun, 8);
+      const flashHider = addCyl(0.09, 0.07, 0.18, dark, s, 1.34, 0, gun, 8);
+      flashHider.userData.heatBarrel = true;
     }
     addBox(0.68, 0.1, 0.14, trim, 0, 0.2, 0, gun);
     return;

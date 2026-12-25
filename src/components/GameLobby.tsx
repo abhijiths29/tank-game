@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { TANK_HULLS, TURRET_DESIGNS } from "@/game/tankCatalog";
 
-export type WeatherPreference = "AUTO" | "SUNRISE" | "SUNNY" | "RAIN" | "FOG" | "SNOW" | "SUNSET";
+export type WeatherPreference = "AUTO" | "SUNRISE" | "SUNNY" | "RAIN" | "FOG" | "SNOW" | "SUNSET" | "NIGHT";
 export type TurretControlMode = "keyboard" | "mouse";
 export type LobbyDrawer = "none" | "tanks" | "settings" | "controls";
 
@@ -48,7 +48,7 @@ interface GameLobbyProps {
 
 export const DEFAULT_WEAPONS: WeaponSpec[] = [
   { index: 0, name: "Cannon", damage: 45, cool: 1, speed: 130, blast: 0, beam: false },
-  { index: 1, name: "Machine gun", damage: 6, cool: 0.09, speed: 105, blast: 0, beam: false },
+  { index: 1, name: "Machine gun", damage: 10, cool: 0.09, speed: 105, blast: 0, beam: false },
   { index: 2, name: "Missiles", damage: 35, cool: 1.15, speed: 92, blast: 6, beam: false },
   { index: 3, name: "Railgun", damage: 100, cool: 2, speed: 260, blast: 0, beam: true },
 ];
@@ -146,6 +146,7 @@ const WEATHER_OPTIONS: { id: WeatherPreference; label: string }[] = [
   { id: "FOG", label: "FOG" },
   { id: "SNOW", label: "SNOW" },
   { id: "SUNSET", label: "SUNSET" },
+  { id: "NIGHT", label: "NIGHT" },
 ];
 
 export default function GameLobby({

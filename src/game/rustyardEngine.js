@@ -5,7 +5,7 @@ import { createWarehouseFactory } from './warehouseMesh';
 import { buildTurretForWeapon, getHullById } from './tankCatalog';
 import { createPyroluxSystem } from './pyroluxExplosion';
 import { loadFbxTank } from './fbxTankLoader';
-import { createSphereXLakeMaterial, sampleLakeWaveHeight } from './spherexLakeWater';
+import { createSphereXLakeMaterial, sampleLakeWaveHeight, LAKE_CONFIG, NIGHT_WATER_CONFIG } from './spherexLakeWater';
 
 /**
  * Mounts the Rustyard Tanks Three.js engine onto the given host element.
@@ -318,8 +318,20 @@ const domeMat=new THREE.ShaderMaterial({
   }`,
 });
 const dome=new THREE.Mesh(sky,domeMat);scene.add(dome);
-// Natural day cycle: SUNRISE -> DAYTIME (SUNNY / RAIN / FOG / SNOW) -> SUNSET -> repeat.
-const weatherNames=['SUNRISE','SUNNY','RAIN','FOG','SNOW','SUNSET'];
+// Subtle starry night dome (fades in smoothly during NIGHT mode)
+const starGeo=new THREE.BufferGeometry(),starPos=new Float32Array(550*3);
+for(let i=0;i<550;i++){
+  const th=Math.random()*Math.PI*2,ph=Math.acos(0.14+Math.random()*0.86),r=880;
+  starPos[i*3]=r*Math.sin(ph)*Math.cos(th);starPos[i*3+1]=r*Math.cos(ph);starPos[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+}
+starGeo.setAttribute('position',new THREE.BufferAttribute(starPos,3));
+const starMat=new THREE.PointsMaterial({color:0xddeaff,size:3.2,sizeAttenuation:false,transparent:true,opacity:0,depthWrite:false,fog:false});
+const stars=new THREE.Points(starGeo,starMat);stars.frustumCulled=false;scene.add(stars);
+// Realistic forward tank headlight SpotLight cone (no blown-out blob on turret or tree tops!)
+const headlight=new THREE.SpotLight(0xffe4a8,0,42,0.44,0.88,1.35);
+scene.add(headlight,headlight.target);
+// Natural day cycle: SUNRISE -> DAYTIME (SUNNY / RAIN / FOG / SNOW) -> SUNSET -> NIGHT -> repeat.
+const weatherNames=['SUNRISE','SUNNY','RAIN','FOG','SNOW','SUNSET','NIGHT'];
 const daytimeWeatherNames=['SUNNY','RAIN','FOG','SNOW'];
 let weatherMode='SUNNY',weatherPref='AUTO',dayPhase='DAY',weatherClock=75,weatherBoost=0;
 const weatherNow={
@@ -425,6 +437,14 @@ function setWeather(mode){
       sunDiscColor:0xffb042,sunGlowColor:0xff5820,sunGlowAmt:.95,sunGlowScale:1.95,
       sunDir:[.82,.19,.54],
     },
+    NIGHT:{
+      bg:0x11203b,fog:0x132440,near:72,far:360,light:.95,hemi:.62,rain:0,snow:0,
+      skyTint:0x365285,cloudOpacity:.38,sunOpacity:1,
+      horizon:0x1e355e,mid:0x10203c,zenith:0x060d1e,
+      sunColor:0x9ec4ff,hemiSky:0x567ac2,hemiGround:0x1d2638,
+      sunDiscColor:0xe6f2ff,sunGlowColor:0x7eb4ff,sunGlowAmt:.72,sunGlowScale:1.65,
+      sunDir:[-.45,.58,-.68],
+    },
     SUNNY:{
       bg:0x9fc6df,fog:0xb8ccda,near:150,far:520,light:1.18,hemi:.68,rain:0,snow:0,
       skyTint:0xffffff,cloudOpacity:.68,sunOpacity:1,
@@ -506,8 +526,13 @@ function updateWeather(dt){
           setWeather('SUNSET');
           weatherClock=rnd(70,95);
         }
+      }else if(dayPhase==='SUNSET'){
+        // After sunset, transition into moonlit NIGHT mode.
+        dayPhase='NIGHT';
+        setWeather('NIGHT');
+        weatherClock=rnd(70,95);
       }else{
-        // After sunset, begin a fresh sunrise.
+        // After night, begin a fresh sunrise.
         dayPhase='SUNRISE';
         setWeather('SUNRISE');
         weatherClock=rnd(55,75);
@@ -532,7 +557,20 @@ function updateWeather(dt){
   sunDisc.material.color.copy(weatherNow.sunDiscColor);
   sunGlow.material.color.copy(weatherNow.sunGlowColor);
   sunGlow.scale.setScalar(weatherNow.sunGlowScale);
-  cloudUniforms.uOpacity.value=weatherNow.cloudOpacity;cloudUniforms.uCoverage.value=weatherMode==='SUNSET'?.52:weatherMode==='SUNRISE'?.46:weatherMode==='SUNNY'?.42:weatherMode==='RAIN'?1.9:weatherMode==='FOG'?.58:.72;cloudUniforms.uTint.value.copy(weatherNow.skyTint);cloudUniforms.uSunDir.value.copy(weatherNow.sunDir);cloudUniforms.uTime.value=tickTime*.001;sunDisc.material.opacity=weatherNow.sunOpacity;sunGlow.material.opacity=(weatherMode==='SUNSET'?.42:weatherMode==='SUNRISE'?.34:.22)*weatherNow.sunOpacity;
+  cloudUniforms.uOpacity.value=weatherNow.cloudOpacity;cloudUniforms.uCoverage.value=weatherMode==='NIGHT'?.34:weatherMode==='SUNSET'?.52:weatherMode==='SUNRISE'?.46:weatherMode==='SUNNY'?.42:weatherMode==='RAIN'?1.9:weatherMode==='FOG'?.58:.72;cloudUniforms.uTint.value.copy(weatherNow.skyTint);cloudUniforms.uSunDir.value.copy(weatherNow.sunDir);cloudUniforms.uTime.value=tickTime*.001;sunDisc.material.opacity=weatherNow.sunOpacity;sunGlow.material.opacity=(weatherMode==='NIGHT'?.38:weatherMode==='SUNSET'?.42:weatherMode==='SUNRISE'?.34:.22)*weatherNow.sunOpacity;
+  // Fade stars & warm tank headlight beam smoothly during NIGHT mode
+  const starTarget=weatherMode==='NIGHT'?0.92:weatherMode==='SUNSET'?0.18:0;
+  starMat.opacity+=(starTarget-starMat.opacity)*Math.min(1,dt*1.8);
+  stars.visible=starMat.opacity>0.01;
+  stars.position.copy(cam.position);
+  const hlTarget=(weatherMode==='NIGHT'&&me&&playing)?2.4:0;
+  headlight.intensity+=(hlTarget-headlight.intensity)*Math.min(1,dt*2.4);
+  if(me&&headlight.intensity>0.05){
+    const mp=me.g.position,fx=Math.sin(me.a),fz=Math.cos(me.a);
+    // Mount headlight just ahead of the hull front aimed gently downward at the road/ground
+    headlight.position.set(mp.x+fx*2.4,mp.y+1.65,mp.z+fz*2.4);
+    headlight.target.position.set(mp.x+fx*18,mp.y-0.5,mp.z+fz*18);
+  }
   scene.background.copy(weatherNow.bg);scene.fog.color.copy(weatherNow.fog);scene.fog.near=weatherNow.near;scene.fog.far=weatherNow.far;sun.intensity=weatherNow.light;hemi.intensity=weatherNow.hemi;
   if(toonGrass)toonGrass.syncFog(scene.fog,weatherNow.light,weatherNow.sunColor,weatherNow.sunDir);
   if(toonGrassFar)toonGrassFar.syncFog(scene.fog,weatherNow.light,weatherNow.sunColor,weatherNow.sunDir);
@@ -1187,7 +1225,9 @@ function tank(color,x,z,isPlayer=false,weaponIndex=0){
   // Only large tank parts (hull, turret, gun, fenders, wheels) cast shadows.
   // Skipping shadow casting on 432+ tiny track shoes, bolts, vents, and seams cuts shadow-pass work by ~85%.
   t.position.y=1.5;g.add(t);g.traverse(o=>{if(!o.isMesh)return;o.receiveShadow=true;const p=o.geometry.parameters;const big=p?(Math.max(p.width||0,p.height||0,p.depth||0,p.radiusTop||0,p.radiusBottom||0)>=.7):true;o.castShadow=big});g.position.set(x,H(x,z),z);scene.add(g);
-  return{g,t,wheels,tracks,a:0,aim:0,cool:0,hp:100,dodge:0}
+  const result={g,t,wheels,tracks,a:0,aim:0,cool:0,hp:100,dodge:0};
+  measureTankHitbox(result);
+  return result
 }
 const up=new V(0,1,0),q=new THREE.Quaternion(),q2=new THREE.Quaternion();
 function tankGroundHeight(x,z){
@@ -1216,13 +1256,14 @@ function move(k,target,dt){
   if(target||Math.abs(nv)>.3)nv-=Math.max(-.6,Math.min(.6,H(p.x+Math.sin(k.a),p.z+Math.cos(k.a))-H(p.x,p.z)))*3*dt;
   k.lv=(k.lv||0)+((-accel*.009-(k.lean||0))*55-(k.lv||0)*6)*dt;k.lean=(k.lean||0)+k.lv*dt;
   k.vel=nv;const dist=nv*dt;p.x+=Math.sin(k.a)*dist;p.z+=Math.cos(k.a)*dist;
-  // Accurate tank hull radius (~2.05m for 3.4m-wide, 4.4m-long hull)
-  const o=hitSolid(p.x,p.z,2.05);
-  if(o){const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz)||1,n=o.r+2.05;p.x=o.x+dx/d*n;p.z=o.z+dz/d*n}
-  // Tanks are solid to one another — tight hull-to-hull spacing (4.2m, no invisible forcefield gap!).
+  // Exact per-tank collision radius measured from real hull + tracks bounding box
+  const rK=k.hitbox?k.hitbox.colR:1.95;
+  const o=hitSolid(p.x,p.z,rK);
+  if(o){const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz)||1,n=o.r+rK;p.x=o.x+dx/d*n;p.z=o.z+dz/d*n}
+  // Exact hull-to-hull separation matching each tank's real measured size
   const others=(k===me?foes:[me,...foes]).filter(other=>other&&other!==k&&other.hp>0);
   for(const other of others){
-    const op=other.g.position,dx=p.x-op.x,dz=p.z-op.z,d=Math.hypot(dx,dz)||.001,min=4.2;
+    const op=other.g.position,dx=p.x-op.x,dz=p.z-op.z,d=Math.hypot(dx,dz)||.001,min=rK+(other.hitbox?other.hitbox.colR:1.95);
     if(d<min){p.x=op.x+dx/d*min;p.z=op.z+dz/d*min;if(Math.abs(k.vel||0)>.8)tankCrash(Math.min(1,Math.abs(k.vel)/5));k.vel=0;}
   }
   p.x=Math.max(4-HALF,Math.min(HALF-4,p.x));p.z=Math.max(4-HALF,Math.min(HALF-4,p.z));
@@ -1257,7 +1298,7 @@ function updateTracks(dt){}
 // weapons
 const W=[
  {n:'Cannon',g:9.8,drag:.025,cool:1,dmg:45,speed:130,c:0xffc45a,s:.28,life:3},
- {n:'Machine gun',g:1.2,drag:.08,spread:.018,cool:.09,dmg:6,speed:105,c:0xfff2a0,s:.09,life:1.5},
+ {n:'Machine gun',g:1.2,drag:.08,spread:.018,cool:.09,dmg:10,speed:105,c:0xfff2a0,s:.09,life:1.5},
  {n:'Missiles',g:.28,drag:.004,cool:1.15,dmg:35,speed:92,c:0xff5a2a,s:.3,life:4.5,blast:6},
  {n:'Railgun',g:0,drag:0,beam:true,cool:2,dmg:100,speed:260,c:0x5ae0ff,s:.2,life:1}];
 const isMobileOrIPad=(
@@ -1273,6 +1314,34 @@ let playerHullColor=(callbacks.initialOptions&&typeof callbacks.initialOptions.h
 let playerMaxHp=playerHullSpec.stats.maxHp,playerSpeedMult=playerHullSpec.stats.speedMult,playerTurnMult=playerHullSpec.stats.turnMult;
 let lockedWeapon=(callbacks.initialOptions&&typeof callbacks.initialOptions.weaponIndex==='number')?callbacks.initialOptions.weaponIndex:0;
 let _fbxSwapSeq=0;
+function measureTankHitbox(k){
+  if(!k||!k.g)return;
+  // Measure tank's real hull + turret dimensions in local space (ignoring tiny antennas & health sprites)
+  k.g.updateMatrixWorld(true);
+  const inv=new THREE.Matrix4().copy(k.g.matrixWorld).invert();
+  const box=new THREE.Box3(),tmp=new THREE.Box3(),v=new THREE.Vector3();
+  let found=false;
+  k.g.traverse(o=>{
+    if(!o.isMesh||!o.geometry)return;
+    let cur=o;while(cur){if(!cur.visible)return;cur=cur.parent}
+    if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+    const gb=o.geometry.boundingBox;if(!gb)return;
+    const gs=new THREE.Vector3();gb.getSize(gs);
+    // Ignore tiny aerial antennas/whiskers so they don't bloat the hitbox height
+    if(gs.y>1.2&&Math.max(gs.x,gs.z)<0.08)return;
+    // Ignore barrels sticking way past the front so only the solid hull + turret count
+    if(o===k.t?.userData?.gun)return;
+    const m=new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld);
+    tmp.copy(gb).applyMatrix4(m);
+    if(!found){box.copy(tmp);found=true}else{box.union(tmp)}
+  });
+  if(!found){k.hitbox={hx:1.75,hz:2.25,h:2.75,colR:1.95};return}
+  const sz=new THREE.Vector3();box.getSize(sz);
+  const hx=Math.max(1.25,Math.min(2.6,sz.x*0.5));
+  const hz=Math.max(1.75,Math.min(3.3,sz.z*0.5));
+  const h=Math.max(2.1,Math.min(3.6,box.max.y+0.15));
+  k.hitbox={hx,hz,h,colR:Math.max(1.65,Math.min(2.65,Math.max(hx,hz*0.86)))};
+}
 function applyPlayerHullVisual(k,hullId){
   const spec=getHullById(hullId);
   if(!k||!spec.fbx)return;
@@ -1289,6 +1358,7 @@ function applyPlayerHullVisual(k,hullId){
     k.fbxWheels=data.wheelPivots||null;
     k.fbxTracks=null;
     k.wheels=[];k.tracks=[];
+    measureTankHitbox(k);
   }).catch(err=>console.warn('FBX tank load failed:',err));
 }
 document.body.classList.add('single-turret-match');
@@ -1415,16 +1485,23 @@ function sfx(i,p){
     return;
   }
 
-  // 1: Machine gun — tight crisp autocannon snap + subtle metallic bolt clack
+  // 1: Machine gun — realistic punchy heavy autocannon/HMG shot synced to each alternating barrel
   if(i===1){
-    const snap=ac.createBufferSource(),bp=ac.createBiquadFilter(),sg=ac.createGain();
-    snap.buffer=noise;bp.type='bandpass';bp.frequency.setValueAtTime(2200,t);bp.frequency.exponentialRampToValueAtTime(680,t+0.065);bp.Q.value=1.2;
-    sg.gain.setValueAtTime(0.42*k,t);sg.gain.exponentialRampToValueAtTime(0.001,t+0.075);
-    snap.connect(bp);bp.connect(sg);sg.connect(master);snap.start(t);snap.stop(t+0.085);
-    const bolt=ac.createOscillator(),bg=ac.createGain();
-    bolt.type='square';bolt.frequency.setValueAtTime(310,t);bolt.frequency.exponentialRampToValueAtTime(105,t+0.045);
-    bg.gain.setValueAtTime(0.14*k,t);bg.gain.exponentialRampToValueAtTime(0.001,t+0.05);
-    bolt.connect(bg);bg.connect(master);bolt.start(t);bolt.stop(t+0.055);
+    // Sharp muzzle crack transient
+    const crack=ac.createBufferSource(),bp=ac.createBiquadFilter(),cg=ac.createGain();
+    crack.buffer=noise;bp.type='bandpass';bp.frequency.setValueAtTime(3400,t);bp.frequency.exponentialRampToValueAtTime(760,t+0.055);bp.Q.value=0.9;
+    cg.gain.setValueAtTime(0.62*k,t);cg.gain.exponentialRampToValueAtTime(0.001,t+0.068);
+    crack.connect(bp);bp.connect(cg);cg.connect(master);crack.start(t);crack.stop(t+0.075);
+    // Low-mid chest punch (real gunpowder thump)
+    const punch=ac.createOscillator(),pg=ac.createGain();
+    punch.type='sine';punch.frequency.setValueAtTime(175,t);punch.frequency.exponentialRampToValueAtTime(52,t+0.052);
+    pg.gain.setValueAtTime(0.46*k,t);pg.gain.exponentialRampToValueAtTime(0.001,t+0.06);
+    punch.connect(pg);pg.connect(master);punch.start(t);punch.stop(t+0.065);
+    // Brief dry metallic breech echo tail
+    const tail=ac.createBufferSource(),lp=ac.createBiquadFilter(),tg=ac.createGain();
+    tail.buffer=noise;lp.type='lowpass';lp.frequency.setValueAtTime(980,t);lp.frequency.exponentialRampToValueAtTime(280,t+0.09);
+    tg.gain.setValueAtTime(0.24*k,t);tg.gain.exponentialRampToValueAtTime(0.001,t+0.1);
+    tail.connect(lp);lp.connect(tg);tg.connect(master);tail.start(t);tail.stop(t+0.11);
     return;
   }
 
@@ -1537,15 +1614,16 @@ function puff(p,color,size,life,v=new V(0,.8,0),g=0,kind='spark'){
   }
   m.castShadow=false;scene.add(m);bits.push({m,v:v.clone(),life,maxLife:life,g,kind,baseSize:size});
 }
-// Accurate oriented tank hull hitbox (3.7m wide x 4.7m long x 2.55m tall) rotated with tank heading
+// Exact per-tank oriented bounding box (OBB) matching real hull + tracks + turret dimensions
 const tankAt=(p,mine)=>(mine?foes:[me]).find(k=>{
   if(!k||k.hp<=0)return false;
+  const hb=k.hitbox||{hx:1.75,hz:2.25,h:2.75};
   const dy=p.y-k.g.position.y;
-  if(dy<0||dy>2.55)return false;
+  if(dy<-0.25||dy>hb.h)return false;
   const dx=p.x-k.g.position.x,dz=p.z-k.g.position.z;
   const s=Math.sin(k.a),c=Math.cos(k.a);
   const lx=dx*c-dz*s,lz=dx*s+dz*c;
-  return Math.abs(lx)<=1.85&&Math.abs(lz)<=2.35;
+  return Math.abs(lx)<=hb.hx&&Math.abs(lz)<=hb.hz;
 });
 function solidAt(p){
   if(p.y<=H(p.x,p.z))return true;
@@ -1567,9 +1645,11 @@ function fire(k,mine,target=null,fan=0,homing=false){
   // horizontal/ballistic direction from the tank's aim angle.
   k.g.updateMatrixWorld(true);
   const muzzle=k.t.userData.gun;
-  // The barrel cylinder's local Y axis points out through the muzzle.
-  const start=muzzle.localToWorld(new V(0,1.55,0)).clone();
-  const axisPoint=muzzle.localToWorld(new V(0,2.55,0)).clone();
+  // Twin-barrel Machine Gun alternates: 1st shot RIGHT barrel (+0.26), 2nd shot LEFT barrel (-0.26), etc.
+  const mgOffsetX=(mine&&w===1)?(k._mgSide=k._mgSide===0.26?-0.26:0.26):0;
+  const muzzleY=(mine&&w===1)?1.44:1.55;
+  const start=muzzle.localToWorld(new V(mgOffsetX,muzzleY,0)).clone();
+  const axisPoint=muzzle.localToWorld(new V(mgOffsetX,muzzleY+1.0,0)).clone();
   const barrelDir=axisPoint.sub(start).normalize();
   const x=start.x,z=start.z;
   sfx(mine?w:0,mine?null:k.g.position);k.kick=o.dmg>10?.55:.12;
@@ -1699,6 +1779,17 @@ const riverUniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uTime:{val
     water.material.uniforms.uSunDir.value.copy(weatherNow.sunDir);
     water.material.uniforms.uSunColor.value.copy(weatherNow.sunColor);
     water.material.uniforms.uSkyColor.value.copy(weatherNow.bg);
+    // Smoothly blend between SphereX Lake (day) and Night (water_night.tres) presets!
+    const wu=water.material.uniforms;
+    const targetNight=weatherMode==='NIGHT'?1:0;
+    const nb=wu._nightBlend=(wu._nightBlend??0)+(targetNight-(wu._nightBlend??0))*0.04;
+    wu.uShallowColor.value.copy(LAKE_CONFIG.shallowColor).lerp(NIGHT_WATER_CONFIG.shallowColor,nb);
+    wu.uDeepColor.value.copy(LAKE_CONFIG.deepColor).lerp(NIGHT_WATER_CONFIG.deepColor,nb);
+    wu.uRimColor.value.copy(LAKE_CONFIG.rimColor).lerp(NIGHT_WATER_CONFIG.rimColor,nb);
+    wu.uFoamColor.value.copy(LAKE_CONFIG.foamColor).lerp(NIGHT_WATER_CONFIG.foamColor,nb);
+    wu.uCausticColor.value.copy(LAKE_CONFIG.causticColor).lerp(NIGHT_WATER_CONFIG.causticColor,nb);
+    wu.uFoamGlow.value=LAKE_CONFIG.foamGlow+(NIGHT_WATER_CONFIG.foamGlow-LAKE_CONFIG.foamGlow)*nb;
+    wu.uSpecStrength.value=LAKE_CONFIG.specStrength+(NIGHT_WATER_CONFIG.specStrength-LAKE_CONFIG.specStrength)*nb;
     if(!me)return;
     // Update ambient flowing river audio & tank wading slosh
     if(ac&&waterGain&&wadeGain){
@@ -2319,7 +2410,15 @@ function update(dt){
     }
     else if(held&&me.cool<=0&&!(w===1&&hot)){fire(me,true);if(w===1){heat=Math.min(1,heat+.032);if(heat>=1)hot=true}}
   }
-  me.t.userData.gun.material.emissive.setRGB(heat,heat*heat*.3,0);
+  const gMesh=me.t.userData.gun;
+  gMesh.material.emissive.setRGB(heat,heat*heat*.3,0);
+  // Glow both twin Machine Gun barrels visibly as heat rises!
+  for(const c of gMesh.children){
+    if(c.userData&&c.userData.heatBarrel&&c.material){
+      if(!c.userData._heatCloned){c.material=c.material.clone();c.userData._heatCloned=true}
+      c.material.emissive.setRGB(heat*1.6,heat*heat*.42,0);
+    }
+  }
   const reload=1-Math.max(0,me.cool)/(me.max||1);
   const [val,col,txt]=w===1?[heat,hot?'#e8321f':'#e89a2e',hot?'OVERHEATED':'Heat']:me.cool>0?[reload,'#999',  'Reloading']:W[w].beam?[charge,'#4fd0ff',railCharging?'Charging...':'Press FIRE to charge']:[1,'#5fbf4a','Ready'];
   const gb=$('gb');gb.firstChild.style.width=val*100+'%';gb.firstChild.style.background=col;gb.lastChild.textContent=txt;
@@ -2404,10 +2503,10 @@ R.setAnimationLoop(t=>{
   if(toonGrass){
     _grassCrushers.length=0;
     const focus=me?me.g.position:cam.position;
-    if(me&&me.hp>0&&!respawning)_grassCrushers.push({x:me.g.position.x,z:me.g.position.z,a:me.a,radius:2.2});
+    if(me&&me.hp>0&&!respawning)_grassCrushers.push({x:me.g.position.x,z:me.g.position.z,a:me.a,hx:me.hitbox?me.hitbox.hx:1.7,hz:me.hitbox?me.hitbox.hz:2.2});
     for(const f of foes){
       if(f.hp>0&&Math.hypot(f.g.position.x-focus.x,f.g.position.z-focus.z)<36){
-        _grassCrushers.push({x:f.g.position.x,z:f.g.position.z,a:f.a,radius:2.1});
+        _grassCrushers.push({x:f.g.position.x,z:f.g.position.z,a:f.a,hx:f.hitbox?f.hitbox.hx:1.7,hz:f.hitbox?f.hitbox.hz:2.2});
       }
     }
     toonGrass.update(paused?0:dt,t/1000,focus.x,focus.z,_grassCrushers);
@@ -2497,7 +2596,7 @@ _interval(()=>{
       weatherClock=rnd(55,75);
       weatherBoost=2.0;
     }else{
-      dayPhase=mode==='SUNRISE'?'SUNRISE':mode==='SUNSET'?'SUNSET':'DAY';
+      dayPhase=mode==='SUNRISE'?'SUNRISE':mode==='SUNSET'?'SUNSET':mode==='NIGHT'?'NIGHT':'DAY';
       setWeather(mode);
       weatherBoost=2.2;
     }

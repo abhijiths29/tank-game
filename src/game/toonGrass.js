@@ -524,7 +524,7 @@ export function createToonGrassField({
         vec3 shade = vColor * uShadowColor;
         vec3 lit = vColor * mix(uShadowColor, vec3(1.0), band);
         vec3 lightTint = mix(vec3(1.0), uLightColor, 0.78);
-        vec3 col = mix(shade, lit, 0.92) * lightTint * max(0.55, uLightIntensity * 0.92);
+        vec3 col = mix(shade, lit, 0.92) * lightTint * max(0.32, uLightIntensity * 0.92);
 
         // Replace hard step(0.5, d) with smoothstep to stop tip highlight strobing
         col += uTipHighlight * vTip * vTip * smoothstep(0.32, 0.82, d) * vColor * lightTint * 0.52;
@@ -650,14 +650,19 @@ export function createToonGrassField({
       const cz = Math.cos(c.a || 0);
       const rx = cz;
       const rz = -sx;
-      const r = c.radius || 2.1;
-      // Central hull push (wide enough to flatten every blade under & between the tracks)
-      stampCircle(c.x, c.z, r + 1.15, 1.0, sx * 0.25, cz * 0.25);
-      // Left & right tread outward bend trails
-      stampCircle(c.x + rx * 1.45 + sx * 1.0, c.z + rz * 1.45 + cz * 1.0, 1.95, 1.0, rx, rz);
-      stampCircle(c.x - rx * 1.45 + sx * 1.0, c.z - rz * 1.45 + cz * 1.0, 1.95, 1.0, -rx, -rz);
-      stampCircle(c.x + rx * 1.45 - sx * 1.2, c.z + rz * 1.45 - cz * 1.2, 1.95, 1.0, rx, rz);
-      stampCircle(c.x - rx * 1.45 - sx * 1.2, c.z - rz * 1.45 - cz * 1.2, 1.95, 1.0, -rx, -rz);
+      // Scale grass-folding footprint strictly to THIS tank's real measured width (hx) & length (hz)
+      const hx = c.hx || 1.7;
+      const hz = c.hz || 2.2;
+      const bellyR = Math.max(0.55, hx * 0.56);
+      const trackSide = hx * 0.72;
+      const trackR = Math.max(0.42, hx * 0.36);
+      const trackFore = hz * 0.48;
+      stampCircle(c.x, c.z, bellyR, 1.0, sx * 0.25, cz * 0.25);
+      // Left & right tread tracks strictly beneath THIS tank's actual treads
+      stampCircle(c.x + rx * trackSide + sx * trackFore, c.z + rz * trackSide + cz * trackFore, trackR, 1.0, rx, rz);
+      stampCircle(c.x - rx * trackSide + sx * trackFore, c.z - rz * trackSide + cz * trackFore, trackR, 1.0, -rx, -rz);
+      stampCircle(c.x + rx * trackSide - sx * trackFore, c.z + rz * trackSide - cz * trackFore, trackR, 1.0, rx, rz);
+      stampCircle(c.x - rx * trackSide - sx * trackFore, c.z - rz * trackSide - cz * trackFore, trackR, 1.0, -rx, -rz);
     }
 
     if (trailDirty) {

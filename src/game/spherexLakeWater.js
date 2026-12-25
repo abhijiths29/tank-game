@@ -14,12 +14,27 @@ export const LAKE_CONFIG = {
   shallowColor: new THREE.Color(0.18, 0.80, 0.68),
   deepColor: new THREE.Color(0.01, 0.14, 0.24),
   rimColor: new THREE.Color(0.88, 0.98, 0.96),
+  foamColor: new THREE.Color(0.92, 0.99, 0.98),
+  causticColor: new THREE.Color(0.88, 0.98, 0.96),
+  foamGlow: 1.0,
+  specStrength: 1.85,
   depthFade: 3.0,
   clarity: 0.6,
   rimStrength: 0.35,
   foamDistance: 0.85,
   causticStrength: 1.0,
   reflection: 0.7,
+};
+
+// Exact SphereX Stylized Water "Night" preset (water_night.tres)
+export const NIGHT_WATER_CONFIG = {
+  shallowColor: new THREE.Color(0.06, 0.30, 0.42),
+  deepColor: new THREE.Color(0.005, 0.02, 0.07),
+  rimColor: new THREE.Color(0.45, 0.60, 1.00),
+  foamColor: new THREE.Color(0.35, 0.85, 1.00),
+  causticColor: new THREE.Color(0.50, 0.80, 1.00),
+  foamGlow: 1.6,
+  specStrength: 3.0,
 };
 
 /**
@@ -62,6 +77,10 @@ export function createSphereXLakeMaterial(ripArray) {
       uShallowColor: { value: LAKE_CONFIG.shallowColor.clone() },
       uDeepColor: { value: LAKE_CONFIG.deepColor.clone() },
       uRimColor: { value: LAKE_CONFIG.rimColor.clone() },
+      uFoamColor: { value: LAKE_CONFIG.foamColor.clone() },
+      uCausticColor: { value: LAKE_CONFIG.causticColor.clone() },
+      uFoamGlow: { value: LAKE_CONFIG.foamGlow },
+      uSpecStrength: { value: LAKE_CONFIG.specStrength },
       uSunDir: { value: new THREE.Vector3(0.64, 0.61, 0.47).normalize() },
       uSunColor: { value: new THREE.Color(1.0, 0.92, 0.76) },
       uSkyColor: { value: new THREE.Color(0.62, 0.78, 0.93) },
@@ -129,8 +148,8 @@ export function createSphereXLakeMaterial(ripArray) {
     `,
     fragmentShader: /* glsl */ `
       precision highp float;
-      uniform float uTime, uWaveSpeed;
-      uniform vec3 uShallowColor, uDeepColor, uRimColor, uSunDir, uSunColor, uSkyColor;
+      uniform float uTime, uWaveSpeed, uFoamGlow, uSpecStrength;
+      uniform vec3 uShallowColor, uDeepColor, uRimColor, uFoamColor, uCausticColor, uSunDir, uSunColor, uSkyColor;
       uniform vec4 rip[32];
       varying float vD;
       varying vec3 vW;
@@ -205,7 +224,7 @@ export function createSphereXLakeMaterial(ripArray) {
         // Exact SphereX Voronoi caustics glowing over shallow lake bed (skip on deep water for FPS)
         if (deep < 0.85) {
           float c = wh_caustics(vW.xz * 0.42 + vec2(t * 0.08, -t * 0.05), t * 0.85);
-          col += uRimColor * c * (1.0 - deep) * 0.52 * uSunColor;
+          col += uCausticColor * c * (1.0 - deep) * 0.56 * uSunColor;
         }
 
         // Fresnel sky reflection
@@ -216,20 +235,20 @@ export function createSphereXLakeMaterial(ripArray) {
         // Stylized facet edge lighting so low-poly triangles clearly sparkle
         float faceLight = 0.72 + 0.38 * max(dot(n, l), 0.0);
         col *= faceLight;
-        col += uRimColor * pow(1.0 - ndv, 2.4) * 0.22;
+        col += uRimColor * pow(1.0 - ndv, 2.4) * 0.28;
 
-        // Crisp faceted specular sun glint on individual triangle facets
+        // Crisp faceted specular glint (stronger silvery moon glints in NIGHT preset)
         vec3 h = normalize(l + v);
         float spec = pow(max(dot(n, h), 0.0), 72.0);
-        col += uSunColor * spec * 1.85;
+        col += uSunColor * spec * uSpecStrength;
 
-        // Crisp double concentric shoreline foam bands hugging the banks
+        // Crisp double concentric shoreline foam bands (glowing cyan in NIGHT preset!)
         float lap = sin(t * 2.2 + vW.x * 0.42 + vW.z * 0.25) * 0.09;
         float distShore = vD - lap;
         float foamEdge = 1.0 - smoothstep(0.0, 0.42, distShore);
         float foamBand = (1.0 - smoothstep(0.06, 0.18, abs(distShore - 0.56))) * 0.58;
         float foam = clamp(foamEdge + foamBand * (1.0 - smoothstep(0.42, 0.96, distShore)), 0.0, 1.0);
-        col = mix(col, vec3(0.92, 0.99, 0.98), clamp(foam * 0.88, 0.0, 0.94));
+        col = mix(col, uFoamColor * uFoamGlow, clamp(foam * 0.88, 0.0, 0.94));
 
         // Subtle tank-wake crest foam
         col += uRimColor * min(crest, 1.0) * 0.45;
