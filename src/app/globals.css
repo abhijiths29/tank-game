@@ -526,29 +526,79 @@ html.is-touch-device #snd{
   #arcHpText,#arcGaugeText{font-size:.66rem}
 }
 
-/* Illustrated teal-and-cream tactical map panel theme */
+/* Full-screen borderless clean map view (hides ALL game HUD while open) */
+body.map-open #info,
+body.map-open #map,
+body.map-open #navBar,
+body.map-open #tankArcs,
+body.map-open #pb,
+body.map-open #snd,
+body.map-open #inGameSettingsBtn,
+body.map-open #sl,
+body.map-open #fire,
+body.map-open #spawnShield,
+body.map-open #dmg,
+body.map-open #wb,
+body.map-open #gb{
+  display:none!important;
+}
+#mapPanel:not([hidden]){
+  position:fixed!important;
+  inset:0!important;
+  z-index:40!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  background:radial-gradient(circle at 50% 50%,#146258 0%,#0b3630 100%)!important;
+  backdrop-filter:blur(4px);
+  -webkit-backdrop-filter:blur(4px);
+  padding:0!important;
+}
 #mapCard{
-  background:linear-gradient(180deg,#15524a,#0e3a34)!important;
-  border:2.5px solid #e8d2a2!important;
+  position:relative!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  width:auto!important;
+  max-width:none!important;
+  padding:0!important;
+  background:transparent!important;
+  border:0!important;
+  border-radius:0!important;
+  box-shadow:none!important;
+}
+#mapLarge{
+  display:block!important;
+  width:min(92vw,92vh)!important;
+  height:min(92vw,92vh)!important;
   border-radius:16px!important;
-  box-shadow:0 18px 48px rgba(0,0,0,.62)!important;
+  border:2px solid rgba(232,210,162,.62)!important;
+  box-shadow:0 24px 64px rgba(0,0,0,.55)!important;
 }
-#mapHead{
-  color:#f6ebd2!important;
-  border-bottom:1px solid rgba(232,210,162,.28)!important;
-}
-#mapHead button,#mapActions button{
-  background:#1c665c!important;
+#closeMap{
+  position:fixed!important;
+  top:calc(16px + env(safe-area-inset-top,0px))!important;
+  right:calc(18px + env(safe-area-inset-right,0px))!important;
+  width:42px!important;
+  height:42px!important;
+  padding:0!important;
+  display:grid!important;
+  place-items:center!important;
+  border-radius:50%!important;
+  background:rgba(12,38,34,.78)!important;
+  border:1.5px solid rgba(232,210,162,.68)!important;
   color:#f7eed9!important;
-  border:1.5px solid rgba(232,210,162,.58)!important;
-  border-radius:8px!important;
+  font-size:1.15rem!important;
+  line-height:1!important;
+  cursor:pointer!important;
+  box-shadow:0 6px 20px rgba(0,0,0,.4)!important;
+  z-index:45!important;
 }
-#mapHead button:hover,#mapActions button:hover{
+#closeMap:hover{
   background:#df7f3c!important;
   color:#18120c!important;
   border-color:#f6ebd2!important;
 }
-#mapHint{color:rgba(244,234,210,.82)!important}
 
 /* Pure circular minimap — no square frame, padding, or background box */
 #map{

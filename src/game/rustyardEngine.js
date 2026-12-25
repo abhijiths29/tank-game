@@ -1965,6 +1965,7 @@ function returnToLobby(){
   playing=false;paused=false;down=firing=false;respawning=false;spawnShieldTimer=0;
   clearWorldEntities();
   $('pause').hidden=true;$('settingsPanel').hidden=true;$('controlPanel').hidden=true;
+  document.body.classList.remove('map-open');
   $('wheel').hidden=true;$('full').hidden=true;$('spawnShield').hidden=true;$('tmenu').hidden=true;$('sbar').hidden=true;
   document.body.classList.add('in-lobby');
   if(typeof callbacks.onReturnToLobby==='function'){
@@ -2217,7 +2218,7 @@ function minimap(){
   mc.fillText('N',cx,11.5);
 }
 function fullMap(){
-  const canvas=$('mapLarge'),c=canvas.getContext('2d'),size=700;
+  const canvas=$('mapLarge'),c=canvas.getContext('2d'),size=canvas.width;
   const {sx,sy,view}=getMapView();
   const toScreenX=(wx)=>((toMapX(wx)-sx)/view)*size;
   const toScreenY=(wz)=>((toMapY(wz)-sy)/view)*size;
@@ -2284,15 +2285,22 @@ function fullMap(){
 function openMap(){
   fullMap();
   $('mapPanel').hidden=false;
+  document.body.classList.add('map-open');
   down=false;
   for(const k in sticks)delete sticks[k];
 }
+function closeMap(){
+  $('mapPanel').hidden=true;
+  document.body.classList.remove('map-open');
+}
 $('map').onclick=openMap;
 if($('openNavMap'))$('openNavMap').onclick=openMap;
-$('closeMap').onclick=$('closeMap2').onclick=()=>$('mapPanel').hidden=true;
+if($('closeMap'))$('closeMap').onclick=closeMap;
+if($('closeMap2'))$('closeMap2').onclick=closeMap;
+$('mapPanel').onclick=e=>{if(e.target===$('mapPanel'))closeMap()};
 if($('cancelNav'))$('cancelNav').onclick=()=>{if(navigating){navigating=false;if(me)me.vel=0}else waypoint=null;fullMap();updateCompass()};
-$('navigate').onclick=()=>{if(waypoint){navigating=true;$('mapPanel').hidden=true}};
-$('clearPin').onclick=()=>{waypoint=null;navigating=false;fullMap();updateCompass()};
+if($('navigate'))$('navigate').onclick=()=>{if(waypoint){navigating=true;closeMap()}};
+if($('clearPin'))$('clearPin').onclick=()=>{waypoint=null;navigating=false;fullMap();updateCompass()};
 
 // Interactive pan, zoom, hover coords, and click-to-pin on #mapLarge
 const mapLargeEl=$('mapLarge');
