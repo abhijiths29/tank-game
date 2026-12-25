@@ -1307,7 +1307,7 @@ document.querySelectorAll('#weaponBar [data-weapon]').forEach(b=>b.addEventListe
 W.forEach((o,i)=>{const b=document.createElement('button');b.textContent=(i+1)+' '+o.n;Object.assign(b.style,[{left:'88px',top:'12px'},{left:'164px',top:'105px'},{left:'88px',top:'198px'},{left:'12px',top:'105px'}][i]);b.onclick=()=>{pick(i);b.blur()};$('wheel').append(b)});pick(lockedWeapon);
 $('wb').onclick=()=>{if(lockedWeapon!==null)return;$('wheel').hidden=!$('wheel').hidden;down=false;$('wb').blur()};
 
-let ac,master,noise,eng,engGain,engPulse,engPulseGain,engSub,engSubGain,engSubFilter,engNoiseSource,engNoiseGain,engNoiseFilter,engIntakeGain,engIntakeFilter,lastPos=new V(),muted=false,rainSource=null,rainGain=null,rainFilter=null,crashCooldown=0;
+let ac,master,noise,eng,engGain,engPulse,engPulseGain,engSub,engSubGain,engSubFilter,engNoiseSource,engNoiseGain,engNoiseFilter,engIntakeGain,engIntakeFilter,lastPos=new V(),muted=false,rainSource=null,rainGain=null,rainFilter=null,waterSource=null,waterGain=null,waterFilter=null,wadeGain=null,wadeFilter=null,crashCooldown=0;
 function initAudio(){
   if(ac){
     if(ac.state==='suspended')ac.resume().catch(()=>{});
@@ -1346,16 +1346,120 @@ function initAudio(){
 
   eng={src,tone,rev:0,rpm:0,gear:0,shift:0,gain:0};
   // Continuous filtered rain ambience; gain follows weather intensity.
-  rainSource=ac.createBufferSource();rainSource.buffer=noise;rainSource.loop=true;rainFilter=ac.createBiquadFilter();rainFilter.type='lowpass';rainFilter.frequency.value=1450;rainGain=ac.createGain();rainGain.gain.value=0;rainSource.connect(rainFilter);rainFilter.connect(rainGain);rainGain.connect(master);rainSource.start()
+  rainSource=ac.createBufferSource();rainSource.buffer=noise;rainSource.loop=true;rainFilter=ac.createBiquadFilter();rainFilter.type='lowpass';rainFilter.frequency.value=1450;rainGain=ac.createGain();rainGain.gain.value=0;rainSource.connect(rainFilter);rainFilter.connect(rainGain);rainGain.connect(master);rainSource.start();
+  // Generate warm smooth brown noise (no harsh white-noise "gas leak" hiss!)
+  const brownBuf=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate),bd=brownBuf.getChannelData(0);
+  let lastOut=0;
+  for(let i=0;i<bd.length;i++){const white=Math.random()*2-1;lastOut=(lastOut+0.025*white)/1.025;bd[i]=lastOut*3.2}
+  // Gentle flowing river ambience: warm brown noise + slow soft lowpass swell (sounds like a calm river, zero hiss!)
+  waterSource=ac.createBufferSource();waterSource.buffer=brownBuf;waterSource.loop=true;
+  waterFilter=ac.createBiquadFilter();waterFilter.type='lowpass';waterFilter.frequency.value=520;waterFilter.Q.value=0.55;
+  const riverLfo=ac.createOscillator(),riverLfoGain=ac.createGain();
+  riverLfo.type='sine';riverLfo.frequency.value=0.45;riverLfoGain.gain.value=130;
+  riverLfo.connect(riverLfoGain);riverLfoGain.connect(waterFilter.frequency);riverLfo.start();
+  waterGain=ac.createGain();waterGain.gain.value=0;
+  waterSource.connect(waterFilter);waterFilter.connect(waterGain);
+  waterGain.connect(master);waterSource.start();
+  // Soft wading slosh using warm brown noise (no hiss!).
+  const wadeSrc=ac.createBufferSource();wadeSrc.buffer=brownBuf;wadeSrc.loop=true;wadeFilter=ac.createBiquadFilter();wadeFilter.type='lowpass';wadeFilter.frequency.value=440;wadeFilter.Q.value=0.7;wadeGain=ac.createGain();wadeGain.gain.value=0;wadeSrc.connect(wadeFilter);wadeFilter.connect(wadeGain);wadeGain.connect(master);wadeSrc.start();
+}
+function waterSplashSound(p,intensity=1){
+  if(!ac||muted)return;
+  const k=p&&me?1/(1+p.distanceTo(me.g.position)/34):1;
+  const vol=Math.min(0.65,0.38*intensity*k);
+  if(vol<0.02)return;
+  const t=ac.currentTime;
+  // Crisp sparkling splash spray
+  const src=ac.createBufferSource();src.buffer=noise;
+  const bp=ac.createBiquadFilter();bp.type='bandpass';
+  bp.frequency.setValueAtTime(2100,t);bp.frequency.exponentialRampToValueAtTime(750,t+0.42);
+  bp.Q.value=1.1;
+  const g=ac.createGain();g.gain.setValueAtTime(0.001,t);
+  g.gain.linearRampToValueAtTime(vol,t+0.025);
+  g.gain.exponentialRampToValueAtTime(0.001,t+0.48);
+  src.connect(bp);bp.connect(g);g.connect(master);src.start(t);src.stop(t+0.52);
+  // Subtle light plunge ripple
+  const sub=ac.createOscillator();sub.type='sine';
+  sub.frequency.setValueAtTime(160,t);sub.frequency.exponentialRampToValueAtTime(68,t+0.18);
+  const sg=ac.createGain();sg.gain.setValueAtTime(vol*0.28,t);sg.gain.exponentialRampToValueAtTime(0.001,t+0.2);
+  sub.connect(sg);sg.connect(master);sub.start(t);sub.stop(t+0.22);
 }
 function env(node,vol,dur){const g=ac.createGain(),t=ac.currentTime;g.gain.setValueAtTime(Math.max(.001,vol),t);g.gain.exponentialRampToValueAtTime(.001,t+dur);node.connect(g);g.connect(master);node.start(t);node.stop(t+dur)}
 // noise length, filter Hz, noise volume, tone start Hz, tone end Hz, tone length, tone volume
 const SFX=[[.7,900,.9,130,35,.5,.8],[.07,2500,.35,220,90,.05,.2],[.9,1800,.5,90,300,.6,.25],[.25,4000,.25,1800,120,.45,.5],[1.1,600,1,80,25,.9,.9],[.18,1500,.35,200,60,.12,.2],[.3,3000,.6,500,140,.25,.6]];
 function sfx(i,p){
-  if(!ac)return;const [nd,hz,nv,a,b,td,tv]=SFX[i],k=p&&me?1/(1+p.distanceTo(me.g.position)/22):1,t=ac.currentTime;
+  if(!ac)return;
+  const k=p&&me?1/(1+p.distanceTo(me.g.position)/28):1;
+  if(k<0.04)return;
+  const t=ac.currentTime;
+
+  // Keep Railgun (i === 3) 100% untouched as requested!
+  if(i===3){
+    const [nd,hz,nv,a,b,td,tv]=SFX[i];
+    const n=ac.createBufferSource(),f=ac.createBiquadFilter();n.buffer=noise;f.frequency.value=hz;n.connect(f);
+    const g=ac.createGain();g.gain.setValueAtTime(nv*k,t);g.gain.exponentialRampToValueAtTime(.001,t+nd);f.connect(g);g.connect(master);n.start(t);n.stop(t+nd);
+    const o=ac.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(a,t);o.frequency.exponentialRampToValueAtTime(b,t+td);env(o,tv*k,td);
+    return;
+  }
+
+  // 0: Cannon — deep punchy metallic tank breech boom + crisp propellant crack + low sub thump
+  if(i===0){
+    const crack=ac.createBufferSource(),hp=ac.createBiquadFilter(),cg=ac.createGain();
+    crack.buffer=noise;hp.type='bandpass';hp.frequency.setValueAtTime(1600,t);hp.frequency.exponentialRampToValueAtTime(220,t+0.42);hp.Q.value=0.7;
+    cg.gain.setValueAtTime(0.88*k,t);cg.gain.exponentialRampToValueAtTime(0.001,t+0.48);
+    crack.connect(hp);hp.connect(cg);cg.connect(master);crack.start(t);crack.stop(t+0.52);
+    const boom=ac.createOscillator(),bg=ac.createGain();
+    boom.type='sine';boom.frequency.setValueAtTime(145,t);boom.frequency.exponentialRampToValueAtTime(34,t+0.36);
+    bg.gain.setValueAtTime(0.92*k,t);bg.gain.exponentialRampToValueAtTime(0.001,t+0.4);
+    boom.connect(bg);bg.connect(master);boom.start(t);boom.stop(t+0.42);
+    return;
+  }
+
+  // 1: Machine gun — tight crisp autocannon snap + subtle metallic bolt clack
+  if(i===1){
+    const snap=ac.createBufferSource(),bp=ac.createBiquadFilter(),sg=ac.createGain();
+    snap.buffer=noise;bp.type='bandpass';bp.frequency.setValueAtTime(2200,t);bp.frequency.exponentialRampToValueAtTime(680,t+0.065);bp.Q.value=1.2;
+    sg.gain.setValueAtTime(0.42*k,t);sg.gain.exponentialRampToValueAtTime(0.001,t+0.075);
+    snap.connect(bp);bp.connect(sg);sg.connect(master);snap.start(t);snap.stop(t+0.085);
+    const bolt=ac.createOscillator(),bg=ac.createGain();
+    bolt.type='square';bolt.frequency.setValueAtTime(310,t);bolt.frequency.exponentialRampToValueAtTime(105,t+0.045);
+    bg.gain.setValueAtTime(0.14*k,t);bg.gain.exponentialRampToValueAtTime(0.001,t+0.05);
+    bolt.connect(bg);bg.connect(master);bolt.start(t);bolt.stop(t+0.055);
+    return;
+  }
+
+  // 2: Missiles — dramatic rocket motor ignition whoosh + pressurized exhaust hiss
+  if(i===2){
+    const whoosh=ac.createBufferSource(),bp=ac.createBiquadFilter(),wg=ac.createGain();
+    whoosh.buffer=noise;bp.type='bandpass';
+    bp.frequency.setValueAtTime(420,t);bp.frequency.exponentialRampToValueAtTime(2600,t+0.18);bp.frequency.exponentialRampToValueAtTime(680,t+0.68);bp.Q.value=0.9;
+    wg.gain.setValueAtTime(0.001,t);wg.gain.linearRampToValueAtTime(0.58*k,t+0.04);wg.gain.exponentialRampToValueAtTime(0.001,t+0.72);
+    whoosh.connect(bp);bp.connect(wg);wg.connect(master);whoosh.start(t);whoosh.stop(t+0.75);
+    const jet=ac.createOscillator(),jg=ac.createGain();
+    jet.type='triangle';jet.frequency.setValueAtTime(110,t);jet.frequency.exponentialRampToValueAtTime(240,t+0.28);jet.frequency.exponentialRampToValueAtTime(75,t+0.55);
+    jg.gain.setValueAtTime(0.22*k,t);jg.gain.exponentialRampToValueAtTime(0.001,t+0.56);
+    jet.connect(jg);jg.connect(master);jet.start(t);jet.stop(t+0.58);
+    return;
+  }
+
+  // 5: Hit / Armor impact — crisp metallic clang ping + tight impact crunch
+  if(i===5){
+    const crunch=ac.createBufferSource(),bp=ac.createBiquadFilter(),cg=ac.createGain();
+    crunch.buffer=noise;bp.type='bandpass';bp.frequency.setValueAtTime(1150,t);bp.frequency.exponentialRampToValueAtTime(280,t+0.14);bp.Q.value=1.0;
+    cg.gain.setValueAtTime(0.46*k,t);cg.gain.exponentialRampToValueAtTime(0.001,t+0.16);
+    crunch.connect(bp);bp.connect(cg);cg.connect(master);crunch.start(t);crunch.stop(t+0.18);
+    const ping=ac.createOscillator(),pg=ac.createGain();
+    ping.type='triangle';ping.frequency.setValueAtTime(920,t);ping.frequency.exponentialRampToValueAtTime(260,t+0.14);
+    pg.gain.setValueAtTime(0.26*k,t);pg.gain.exponentialRampToValueAtTime(0.001,t+0.15);
+    ping.connect(pg);pg.connect(master);ping.start(t);ping.stop(t+0.16);
+    return;
+  }
+
+  // Default (4: Explosion / 6: other)
+  const [nd,hz,nv,a,b,td,tv]=SFX[i];
   const n=ac.createBufferSource(),f=ac.createBiquadFilter();n.buffer=noise;f.frequency.value=hz;n.connect(f);
   const g=ac.createGain();g.gain.setValueAtTime(nv*k,t);g.gain.exponentialRampToValueAtTime(.001,t+nd);f.connect(g);g.connect(master);n.start(t);n.stop(t+nd);
-  const o=ac.createOscillator();o.type=i===3?'sawtooth':'triangle';o.frequency.setValueAtTime(a,t);o.frequency.exponentialRampToValueAtTime(b,t+td);env(o,tv*k,td)
+  const o=ac.createOscillator();o.type='triangle';o.frequency.setValueAtTime(a,t);o.frequency.exponentialRampToValueAtTime(b,t+td);env(o,tv*k,td);
 }
 function thunderSound(distance=45){
   if(!ac)return;const t=ac.currentTime,far=Math.min(1,distance/110),vol=.62*(1-far*.55);
@@ -1580,8 +1684,8 @@ const riverUniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uTime:{val
   const TEX={na:'./assets/tex-na.jpg',nb:'./assets/tex-nb.jpg',fo:'./assets/tex-fo.jpg',ca:'./assets/tex-ca.jpg'};
   const loader=new THREE.TextureLoader();
   for(const k in TEX){const p=preloaded['tex:'+k];const t=p||loader.load(TEX[k]);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=_maxAniso;riverUniforms[k]={value:t}}
-  // fine grid across the river so each vertex knows how deep the water is there
-  const pos=[],dep=[],idx=[],N=900,M=22;
+  // Chunkier low-poly faceted grid (matching SphereX website look so triangles sparkle cleanly)
+  const pos=[],dep=[],idx=[],N=280,M=10;
   for(let i=0;i<=N;i++){const x=-HALF+i*HALF*2/N,y=riverY(x),z=riverZ(x);
     for(let k=0;k<=M;k++){const wz=z-11+22*k/M;pos.push(x,y,wz);dep.push(y-H(x,wz));
       if(i<N&&k<M){const a=i*(M+1)+k,b=a+M+1;idx.push(a,a+1,b,a+1,b+1,b)}}}
@@ -1596,9 +1700,24 @@ const riverUniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uTime:{val
     water.material.uniforms.uSunColor.value.copy(weatherNow.sunColor);
     water.material.uniforms.uSkyColor.value.copy(weatherNow.bg);
     if(!me)return;
+    // Update ambient flowing river audio & tank wading slosh
+    if(ac&&waterGain&&wadeGain){
+      const mp=me.g.position;
+      const rDist=riverDist(mp.x,mp.z);
+      const nearAmt=Math.max(0,Math.min(1,1-(rDist-8)/34));
+      waterGain.gain.setTargetAtTime(muted||!playing||paused?0:nearAmt*0.065,ac.currentTime,0.22);
+      const inWater=rDist<11&&H(mp.x,mp.z)<RIVER_LEVEL-0.15;
+      const spd=Math.abs(me.vel||0);
+      wadeGain.gain.setTargetAtTime(muted||!playing||paused||!inWater?0:Math.min(0.16,0.025+spd*0.016),ac.currentTime,0.12);
+      if(wadeFilter)wadeFilter.frequency.setTargetAtTime(360+spd*48,ac.currentTime,0.12);
+    }
     for(const k of [me,...foes]){
       const q=k.g.position;
-      if(!k.g.visible||riverDist(q.x,q.z)>11||H(q.x,q.z)>RIVER_LEVEL-.15){last.delete(k);continue}
+      if(!k.g.visible||riverDist(q.x,q.z)>11||H(q.x,q.z)>RIVER_LEVEL-.15){last.delete(k);k._inWater=false;continue}
+      if(!k._inWater){
+        k._inWater=true;
+        waterSplashSound(q,k===me?1.0:0.75);
+      }
       const l=last.get(k),moved=l?Math.hypot(q.x-l.x,q.z-l.z):9;
       // a ring for every stretch driven, and a faint one now and then while standing
       const driving=moved>1.1;

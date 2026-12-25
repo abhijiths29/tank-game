@@ -3,23 +3,23 @@ import * as THREE from "three";
 // Exact SphereX Stylized Water "Lake" preset (water_lake.tres + water_core.gdshaderinc)
 // MIT license — ported directly from Godot 4 to Three.js GLSL.
 export const LAKE_CONFIG = {
-  waveScale: 0.3,
-  waveSpeed: 1.0,
+  waveScale: 0.62,
+  waveSpeed: 1.05,
   waves: [
     new THREE.Vector4(1.0, 0.35, 0.22, 14.0),  // wave_a
     new THREE.Vector4(-0.4, 1.0, 0.18, 9.0),   // wave_b
     new THREE.Vector4(0.7, -0.8, 0.12, 5.5),   // wave_c
     new THREE.Vector4(-0.9, -0.3, 0.08, 3.2),  // wave_d
   ],
-  shallowColor: new THREE.Color(0.3, 0.64, 0.5),
-  deepColor: new THREE.Color(0.01, 0.09, 0.13),
-  rimColor: new THREE.Color(0.85, 0.95, 0.9),
+  shallowColor: new THREE.Color(0.18, 0.80, 0.68),
+  deepColor: new THREE.Color(0.01, 0.14, 0.24),
+  rimColor: new THREE.Color(0.88, 0.98, 0.96),
   depthFade: 3.0,
   clarity: 0.6,
-  rimStrength: 0.3,
-  foamDistance: 0.7,
-  causticStrength: 0.9,
-  reflection: 0.65,
+  rimStrength: 0.35,
+  foamDistance: 0.85,
+  causticStrength: 1.0,
+  reflection: 0.7,
 };
 
 /**
@@ -174,10 +174,9 @@ export function createSphereXLakeMaterial(ripArray) {
         if (vD <= 0.0) discard;
         float t = uTime * uWaveSpeed;
 
-        // Crisp faceted low-poly normal matching flat_shading = true in water_lake.tres
-        vec3 flatN = normalize(cross(dFdx(vW), dFdy(vW)));
-        if (flatN.y < 0.0) flatN = -flatN;
-        vec3 n = normalize(mix(normalize(vN), flatN, 0.72));
+        // 100% crisp faceted low-poly normal matching flat_shading = true on the SphereX demo
+        vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+        if (n.y < 0.0) n = -n;
 
         // Tank wake ripples (rip = x, z, start time, strength)
         vec2 slope = vec2(0.0);
@@ -203,30 +202,34 @@ export function createSphereXLakeMaterial(ripArray) {
         float deep = clamp(1.0 - exp(-vD * 0.88), 0.0, 1.0);
         vec3 col = mix(uShallowColor, uDeepColor, deep);
 
-        // Exact SphereX Voronoi caustics dancing in shallow lake water (skip on deep water for FPS)
+        // Exact SphereX Voronoi caustics glowing over shallow lake bed (skip on deep water for FPS)
         if (deep < 0.85) {
           float c = wh_caustics(vW.xz * 0.42 + vec2(t * 0.08, -t * 0.05), t * 0.85);
-          col += uRimColor * c * (1.0 - deep) * 0.38 * uSunColor;
+          col += uRimColor * c * (1.0 - deep) * 0.52 * uSunColor;
         }
 
-        // Fresnel sky reflection (reflection = 0.65)
+        // Fresnel sky reflection
         float ndv = max(dot(n, v), 0.0);
-        float fres = pow(1.0 - ndv, 3.4);
-        col = mix(col, uSkyColor, clamp(fres * 0.65, 0.0, 0.72));
+        float fres = pow(1.0 - ndv, 3.0);
+        col = mix(col, uSkyColor, clamp(fres * 0.58, 0.0, 0.68));
 
-        // Soft stylized rim highlight (rim_strength = 0.3)
-        col += uRimColor * pow(1.0 - ndv, 2.6) * 0.3 * 0.45;
+        // Stylized facet edge lighting so low-poly triangles clearly sparkle
+        float faceLight = 0.72 + 0.38 * max(dot(n, l), 0.0);
+        col *= faceLight;
+        col += uRimColor * pow(1.0 - ndv, 2.4) * 0.22;
 
-        // Crisp faceted specular sun glint on Gerstner wave faces
+        // Crisp faceted specular sun glint on individual triangle facets
         vec3 h = normalize(l + v);
-        float spec = pow(max(dot(n, h), 0.0), 110.0);
-        col += uSunColor * spec * 1.45;
+        float spec = pow(max(dot(n, h), 0.0), 72.0);
+        col += uSunColor * spec * 1.85;
 
-        // Shoreline lapping foam band (foam_distance = 0.7, foam_bands = 1.0)
-        float lap = sin(t * 2.1 + vW.x * 0.42 + vW.z * 0.25) * 0.08;
-        float foam = (1.0 - smoothstep(0.0, 0.7, vD - lap));
-        foam = smoothstep(0.28, 0.75, foam + 0.12 * sin(vD * 9.0 - t * 2.6));
-        col = mix(col, uRimColor, clamp(foam * 0.72, 0.0, 0.85));
+        // Crisp double concentric shoreline foam bands hugging the banks
+        float lap = sin(t * 2.2 + vW.x * 0.42 + vW.z * 0.25) * 0.09;
+        float distShore = vD - lap;
+        float foamEdge = 1.0 - smoothstep(0.0, 0.42, distShore);
+        float foamBand = (1.0 - smoothstep(0.06, 0.18, abs(distShore - 0.56))) * 0.58;
+        float foam = clamp(foamEdge + foamBand * (1.0 - smoothstep(0.42, 0.96, distShore)), 0.0, 1.0);
+        col = mix(col, vec3(0.92, 0.99, 0.98), clamp(foam * 0.88, 0.0, 0.94));
 
         // Subtle tank-wake crest foam
         col += uRimColor * min(crest, 1.0) * 0.45;
