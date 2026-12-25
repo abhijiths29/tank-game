@@ -5,6 +5,7 @@ import { createWarehouseFactory } from './warehouseMesh';
 import { buildTurretForWeapon, getHullById } from './tankCatalog';
 import { createPyroluxSystem } from './pyroluxExplosion';
 import { loadFbxTank } from './fbxTankLoader';
+import { createSphereXLakeMaterial, sampleLakeWaveHeight } from './spherexLakeWater';
 
 /**
  * Mounts the Rustyard Tanks Three.js engine onto the given host element.
@@ -1198,7 +1199,9 @@ function tankGroundHeight(x,z){
   return H(x,z)+.055;
 }
 function place(k){
-  const p=k.g.position,{x,z}=p;p.y=tankGroundHeight(x,z);
+  const p=k.g.position,{x,z}=p;const baseY=tankGroundHeight(x,z);
+  const wading=(riverDist(x,z)<10.5&&baseY<RIVER_LEVEL-.15)?Math.max(0,sampleLakeWaveHeight(x,z,performance.now()/1000)*.38):0;
+  p.y=baseY+wading;
   q.setFromUnitVectors(up,new V(H(x-1,z)-H(x+1,z),2,H(x,z-1)-H(x,z+1)).normalize());
   const gun=k.t.userData.gun;k.kick=(k.kick||0)*.85;gun.rotation.x=Math.PI/2-(k.el||0);gun.position.z=2.3-k.kick;
   k.g.quaternion.copy(q.multiply(q2.setFromAxisAngle(up,k.a)));k.g.rotateX(k.lean||0);k.t.rotation.y=k.aim-k.a;
@@ -1583,74 +1586,15 @@ const riverUniforms=THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{uTime:{val
     for(let k=0;k<=M;k++){const wz=z-11+22*k/M;pos.push(x,y,wz);dep.push(y-H(x,wz));
       if(i<N&&k<M){const a=i*(M+1)+k,b=a+M+1;idx.push(a,a+1,b,a+1,b+1,b)}}}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('depth',new THREE.Float32BufferAttribute(dep,1));g.setIndex(idx);
-  const water=new THREE.Mesh(g,new THREE.ShaderMaterial({uniforms:riverUniforms,fog:true,transparent:true,side:THREE.DoubleSide,
-    vertexShader:`uniform float uTime;attribute float depth;varying float vD;varying vec3 vW;varying float vWave;
-    #include <fog_pars_vertex>
-    void main(){
-      vD=depth;
-      vec3 wp=(modelMatrix*vec4(position,1.)).xyz;
-      // Continuous downstream rolling 3D river waves (tapered near banks so shorelines stay clean)
-      float bankFade=smoothstep(0.0,0.55,depth);
-      float t=uTime;
-      float w1=sin(wp.x*0.36 - t*2.4 + wp.z*0.14)*0.11;
-      float w2=sin(wp.x*0.62 - t*3.3 - wp.z*0.48)*0.055;
-      float w3=sin(wp.z*1.15 + wp.x*0.25 - t*2.9)*0.032;
-      float wave=(w1+w2+w3)*bankFade;
-      wp.y+=wave;
-      vWave=wave;
-      vW=wp;
-      vec4 mvPosition=viewMatrix*vec4(vW,1.);
-      gl_Position=projectionMatrix*mvPosition;
-      #include <fog_vertex>
-    }`,
-    fragmentShader:`uniform float uTime;uniform sampler2D na,nb,fo,ca;uniform vec4 rip[32];varying float vD;varying vec3 vW;varying float vWave;
-    #include <fog_pars_fragment>
-    void main(){
-      if(vD<=0.)discard;
-      float t=uTime;
-      vec2 uv=vW.xz/7.0;
-      vec2 flow=vec2(1.0,0.16);
-      // Faster, clearly visible multi-directional flowing normal maps
-      vec3 a=texture2D(na,uv-flow*t*0.28).rgb*2.-1.;
-      vec3 b=texture2D(nb,uv*1.85-flow.yx*t*0.19-vec2(t*0.24,-t*0.09)+vec2(.5,.2)).rgb*2.-1.;
-      vec2 s=(a.xy+b.xy)*0.52;
-      // Analytic wave slopes so sunlight dances across rolling swells continuously
-      float bankFade=smoothstep(0.0,0.55,vD);
-      float dwx=(cos(vW.x*0.36-t*2.4+vW.z*0.14)*0.04+cos(vW.x*0.62-t*3.3-vW.z*0.48)*0.034)*bankFade;
-      float dwz=(cos(vW.z*1.15+vW.x*0.25-t*2.9)*0.037-cos(vW.x*0.62-t*3.3-vW.z*0.48)*0.026)*bankFade;
-      // Tank ripples: rip = x, z, start time, strength
-      vec2 slope=vec2(dwx,dwz)*4.2;float crest=0.;
-      for(int i=0;i<32;i++){float age=t-rip[i].z;if(rip[i].w<=0.||age>2.6)continue;
-        vec2 d=vW.xz-rip[i].xy;float r=length(d),off=r-(1.6+age*3.2);if(abs(off)>1.3)continue;
-        float fade=(1.-age/2.6)*rip[i].w*(1.-smoothstep(.5,1.3,abs(off))),w=sin(off*6.5)*fade;
-        slope+=d/max(r,.001)*w;crest+=max(w,0.);}
-      vec3 n=normalize(vec3(s.x+slope.x*.65,1.,-s.y+slope.y*.65)),v=normalize(cameraPosition-vW),l=normalize(vec3(.64,.61,.47));
-      float deep=smoothstep(0.,1.15,vD),fres=pow(1.-max(dot(n,v),0.),3.6);
-      vec3 col=mix(vec3(.28,.64,.56),vec3(.04,.18,.24),deep);
-      // Shimmering animated underwater caustics
-      float c=min(texture2D(ca,vW.xz/2.8+s*.1+vec2(.09,.06)*t).r,texture2D(ca,vW.xz/2.1+vec2(.41,.17)-vec2(.08,-.05)*t).r);
-      col+=c*(1.-deep)*1.05;
-      col=mix(col,vec3(.62,.78,.93),clamp(.06+fres,0.,1.)*.72);
-      // Crisp dancing specular sun glints on moving wave crests
-      col+=vec3(1.,.93,.76)*pow(max(dot(n,normalize(l+v)),0.),160.)*1.75;
-      // Pulsing shoreline lapping foam + flowing whitewater streaks on wave crests
-      float lap=sin(t*2.4+vW.x*0.45)*0.08;
-      float edge=1.-smoothstep(0.,.52,vD-lap);
-      float foTex=texture2D(fo,vW.xz/3.8-flow*t*0.22+s*.14).r;
-      float f=smoothstep(.88-edge*.65,1.02-edge*.4,foTex)*edge;
-      float whitecap=smoothstep(0.085,0.16,vWave)*smoothstep(0.45,0.85,foTex)*deep*0.55;
-      col=mix(col,vec3(.92,.96,.98),clamp(f+whitecap,0.,1.));
-      col+=vec3(.60,.74,.78)*min(crest,1.)*.5;
-      float alpha=max(mix(.42,.94,deep),max(max(fres,f+whitecap),min(crest,.92)));
-      gl_FragColor=vec4(col,alpha*smoothstep(0.,.07,vD));
-      #include <fog_fragment>
-    }`}));
   const rip=Array.from({length:32},()=>new THREE.Vector4(0,0,-9,0)),last=new Map();let slot=0;
-  water.material.uniforms.rip={value:rip};
+  const water=new THREE.Mesh(g,createSphereXLakeMaterial(rip));
   water.frustumCulled=false;water.onBeforeRender=()=>{
     const now=performance.now()/1000;
     riverUniforms.uTime.value=now;
     water.material.uniforms.uTime.value=now;
+    water.material.uniforms.uSunDir.value.copy(weatherNow.sunDir);
+    water.material.uniforms.uSunColor.value.copy(weatherNow.sunColor);
+    water.material.uniforms.uSkyColor.value.copy(weatherNow.bg);
     if(!me)return;
     for(const k of [me,...foes]){
       const q=k.g.position;
