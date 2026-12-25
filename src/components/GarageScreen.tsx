@@ -11,6 +11,8 @@ interface GarageScreenProps {
   onSelectWeapon: (index: number) => void;
   onBackToLobby: () => void;
   onStartBattle: () => void;
+  inMatch?: boolean;
+  cooldownSecs?: number;
 }
 
 function TankLogo({ fill, trim }: { fill: string; trim: string }) {
@@ -92,22 +94,27 @@ export default function GarageScreen({
   onSelectWeapon,
   onBackToLobby,
   onStartBattle,
+  inMatch = false,
+  cooldownSecs = 0,
 }: GarageScreenProps) {
   const list = weapons.length > 0 ? weapons : DEFAULT_WEAPONS;
   const activeHull = TANK_HULLS.find((h) => h.id === selectedHullId) ?? TANK_HULLS[0];
   const activeTurret = TURRET_DESIGNS.find((t) => t.index === selectedWeapon) ?? TURRET_DESIGNS[0];
   const activeWeapon = list.find((w) => w.index === selectedWeapon) ?? list[0];
+  const locked = inMatch && cooldownSecs > 0;
+  const mm = String(Math.floor(cooldownSecs / 60)).padStart(2, "0");
+  const ss = String(cooldownSecs % 60).padStart(2, "0");
 
   return (
     <div className="grg-overlay" role="dialog" aria-label="Military Camp Garage">
       {/* Top Bar */}
       <header className="grg-topbar">
         <button type="button" className="grg-back-btn" onClick={onBackToLobby}>
-          ← LOBBY
+          {inMatch ? "← BACK TO MATCH" : "← LOBBY"}
         </button>
 
         <div className="grg-title-badge">
-          <span className="grg-kicker">BASE BAY 04</span>
+          <span className="grg-kicker">{inMatch ? "MID-MATCH BAY · PAUSED" : "BASE BAY 04"}</span>
           <strong>MILITARY GARAGE</strong>
         </div>
 
@@ -116,15 +123,27 @@ export default function GarageScreen({
             <span>{activeHull.name.toUpperCase()}</span>
             <b>·</b>
             <strong>{activeTurret.name.toUpperCase()}</strong>
-            <small>DMG {activeWeapon.damage} · {activeWeapon.cool}s</small>
+            <small>HP {activeHull.stats.maxHp} · DMG {activeWeapon.damage}</small>
           </div>
-          <button type="button" className="grg-play-btn" onClick={onStartBattle}>
-            PLAY
-          </button>
+          {inMatch ? (
+            <div className={`grg-cooldown-pill ${locked ? "locked" : "ready"}`}>
+              {locked ? `WAIT ${mm}:${ss}` : "CHANGE READY"}
+            </div>
+          ) : (
+            <button type="button" className="grg-play-btn" onClick={onStartBattle}>
+              PLAY
+            </button>
+          )}
         </div>
       </header>
 
-      <div className="grg-hint">⇄ Drag tank to inspect · Scroll to zoom · Equipped turret enters match</div>
+      <div className="grg-hint">
+        {locked
+          ? `Tank & turret locked for ${mm}:${ss} · You can still inspect your tank or return to the match`
+          : inMatch
+            ? "Pick a new tank or turret — changing triggers a 3:00 cooldown"
+            : "⇄ Drag tank to inspect · Scroll to zoom · Equipped turret enters match"}
+      </div>
 
       {/* Bottom Visual Selector Dock — Tanks & Turrets side by side */}
       <footer className="grg-dock">
@@ -134,16 +153,20 @@ export default function GarageScreen({
             {TANK_HULLS.map((hull) => {
               const active = hull.id === selectedHullId;
               const trimHex = `#${hull.trim.toString(16).padStart(6, "0")}`;
+              const disabled = locked && !active;
               return (
                 <button
                   key={hull.id}
                   type="button"
-                  className={`grg-card ${active ? "active" : ""}`}
+                  disabled={disabled}
+                  className={`grg-card ${active ? "active" : ""} ${disabled ? "locked" : ""}`}
                   onClick={() => onSelectHull(hull.id)}
                 >
                   <TankLogo fill={hull.swatch} trim={trimHex} />
                   <strong>{hull.name}</strong>
-                  <small>{hull.tag}</small>
+                  <small>
+                    HP {hull.stats.maxHp} · {Math.round(hull.stats.speedMult * 100)}% SPD
+                  </small>
                 </button>
               );
             })}
@@ -158,11 +181,13 @@ export default function GarageScreen({
             {list.map((weapon) => {
               const design = TURRET_DESIGNS.find((d) => d.index === weapon.index);
               const active = weapon.index === selectedWeapon;
+              const disabled = locked && !active;
               return (
                 <button
                   key={weapon.index}
                   type="button"
-                  className={`grg-card ${active ? "active" : ""}`}
+                  disabled={disabled}
+                  className={`grg-card ${active ? "active" : ""} ${disabled ? "locked" : ""}`}
                   onClick={() => onSelectWeapon(weapon.index)}
                 >
                   <TurretLogo index={weapon.index} />

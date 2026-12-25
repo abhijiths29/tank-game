@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { buildIllustratedMapCanvases } from './illustratedMap';
 import { createToonGrassField } from './toonGrass';
 import { createWarehouseFactory } from './warehouseMesh';
-import { buildTurretForWeapon } from './tankCatalog';
+import { buildTurretForWeapon, getHullById } from './tankCatalog';
+import { createPyroluxSystem } from './pyroluxExplosion';
+import { loadFbxTank } from './fbxTankLoader';
 
 /**
  * Mounts the Rustyard Tanks Three.js engine onto the given host element.
@@ -1199,12 +1201,13 @@ function place(k){
   const p=k.g.position,{x,z}=p;p.y=tankGroundHeight(x,z);
   q.setFromUnitVectors(up,new V(H(x-1,z)-H(x+1,z),2,H(x,z-1)-H(x,z+1)).normalize());
   const gun=k.t.userData.gun;k.kick=(k.kick||0)*.85;gun.rotation.x=Math.PI/2-(k.el||0);gun.position.z=2.3-k.kick;
-  k.g.quaternion.copy(q.multiply(q2.setFromAxisAngle(up,k.a)));k.g.rotateX(k.lean||0);k.t.rotation.y=k.aim-k.a
+  k.g.quaternion.copy(q.multiply(q2.setFromAxisAngle(up,k.a)));k.g.rotateX(k.lean||0);k.t.rotation.y=k.aim-k.a;
+  if(k.fbxTurret)k.fbxTurret.rotation.y=k.aim-k.a;
 }
 const hitSolid=(x,z,r)=>solids.find(o=>Math.hypot(x-o.x,z-o.z)<r+o.r);
 function move(k,target,dt){
   const p=k.g.position;if(inMud(p.x,p.z)&&!onDirtRoad(p.x,p.z))target*=.4;
-  const v=k.vel||0,rate=target*v<0?11:Math.abs(target)<Math.abs(v)?8:4.5,grip=icy(p.x,p.z)?.45:1;
+  const v=k.vel||0,rate=target*v<0?28:Math.abs(target)<Math.abs(v)?22:6.5,grip=icy(p.x,p.z)?.55:1;
   let nv=v+Math.max(-rate*dt,Math.min(rate*dt,target-v))*grip;
   const accel=dt?(nv-v)/dt:0;
   if(target||Math.abs(nv)>.3)nv-=Math.max(-.6,Math.min(.6,H(p.x+Math.sin(k.a),p.z+Math.cos(k.a))-H(p.x,p.z)))*3*dt;
@@ -1221,6 +1224,8 @@ function move(k,target,dt){
   }
   p.x=Math.max(4-HALF,Math.min(HALF-4,p.x));p.z=Math.max(4-HALF,Math.min(HALF-4,p.z));
   k.wheels.forEach(w=>w.rotateY(-dist/.38));
+  // Spin FBX road wheels smoothly around their centered axle pivots
+  if(k.fbxWheels){for(const wp of k.fbxWheels)wp.pivot.rotation.x+=dist/wp.radius}
   // Move each steel shoe by equal distance along the closed tread path.
   for(const track of k.tracks||[]){track.phase+=dist;for(const item of track.links){const p=track.sampleTrack(item.d+track.phase);item.link.position.set(track.x,p.y,p.z);item.link.rotation.x=p.angle;item.grouser.position.set(track.x,p.y+.073,p.z);item.grouser.rotation.x=p.angle;item.guide.position.set(track.x-track.side*.23,p.y-.005,p.z);item.guide.rotation.x=p.angle}}
   if(!o)leaveTracks(k,dist);
@@ -1259,10 +1264,32 @@ const isMobileOrIPad=(
   (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
 );
 document.documentElement.classList.toggle('is-touch-device',isMobileOrIPad);
-let playerHullColor=(callbacks.initialOptions&&typeof callbacks.initialOptions.hullColor==='number')?callbacks.initialOptions.hullColor:0x59683a;
+let playerHullId=(callbacks.initialOptions&&callbacks.initialOptions.hullId)||'mk4-olive';
+let playerHullSpec=getHullById(playerHullId);
+let playerHullColor=(callbacks.initialOptions&&typeof callbacks.initialOptions.hullColor==='number')?callbacks.initialOptions.hullColor:playerHullSpec.color;
+let playerMaxHp=playerHullSpec.stats.maxHp,playerSpeedMult=playerHullSpec.stats.speedMult,playerTurnMult=playerHullSpec.stats.turnMult;
 let lockedWeapon=(callbacks.initialOptions&&typeof callbacks.initialOptions.weaponIndex==='number')?callbacks.initialOptions.weaponIndex:0;
+let _fbxSwapSeq=0;
+function applyPlayerHullVisual(k,hullId){
+  const spec=getHullById(hullId);
+  if(!k||!spec.fbx)return;
+  const seq=++_fbxSwapSeq;
+  loadFbxTank(spec.fbx,spec.targetLength).then(data=>{
+    if(!k||!k.g||seq!==_fbxSwapSeq||k!==me)return;
+    // Remove previous procedural hull meshes while keeping k.t + k.t.userData.gun (our custom turret!)
+    k.g.children.slice().forEach(c=>{if(c!==k.t)k.g.remove(c)});
+    k.g.add(data.model);
+    if(data.turretMount){
+      k.t.position.set(data.turretMount.x,data.turretMount.y,data.turretMount.z);
+    }
+    k.fbxTurret=null;
+    k.fbxWheels=data.wheelPivots||null;
+    k.fbxTracks=null;
+    k.wheels=[];k.tracks=[];
+  }).catch(err=>console.warn('FBX tank load failed:',err));
+}
 document.body.classList.add('single-turret-match');
-let paused=false,heat=0,hot=false,charge=0,w=lockedWeapon,me,foes=[],shots=[],bits=[],score=0,wave=1,playing=false,down=false,mouseUsed=false,turretControl=(isMobileOrIPad?'mouse':'keyboard');
+let paused=false,heat=0,hot=false,charge=0,railCharging=false,w=lockedWeapon,me,foes=[],shots=[],bits=[],score=0,wave=1,playing=false,down=false,mouseUsed=false,turretControl=(isMobileOrIPad?'mouse':'keyboard');
 let lives=3,respawnTimer=0,respawning=false,spawnShieldTimer=0,spawnGhostBlink=0;
 function updateLives(){const icons=$('lives').children;for(let i=0;i<icons.length;i++)icons[i].classList.toggle('lost',i>=lives);$('lives').classList.toggle('respawning',respawning)}
 function chooseRespawnPoint(){
@@ -1482,9 +1509,11 @@ function damageNumber(k,d){
   sprite.scale.set(3.2,1.6,1);sprite.renderOrder=20;scene.add(sprite);
   bits.push({m:sprite,v:new V(rnd(-.35,.35),1.4,0),life:1.05,maxLife:1.05,g:0,kind:'damage',baseSize:1});
 }
+const pyrolux=createPyroluxSystem(scene,H);
 function hurt(k,d){
   if(k.hp<=0)return;damageNumber(k,d);k.hp-=d;if(k.hp>0)return;
-  boom(k.g.position,25);sfx(4,k.g.position);if(k!==me){scene.remove(k.g);foes=foes.filter(f=>f!==k);score+=100}
+  pyrolux.spawn(k.g.position,k===me?1.25:1.05);
+  boom(k.g.position,18);sfx(4,k.g.position);if(k!==me){scene.remove(k.g);foes=foes.filter(f=>f!==k);score+=100}
 }
 function addBar(f){
   const make=(color,order)=>{const s=new THREE.Sprite(new THREE.SpriteMaterial({color,transparent:true,depthWrite:false,fog:false}));s.position.y=4;s.scale.set(3,.35,1);s.renderOrder=order;f.g.add(s);return s};
@@ -1684,7 +1713,7 @@ function start(){
   clearLobbyTank();
   lives=3;respawnTimer=0;respawning=false;spawnShieldTimer=0;spawnGhostBlink=0;$('spawnShield').hidden=true;updateLives();
   clearWorldEntities();
-  me=tank(playerHullColor,0,0,true,lockedWeapon);lastPos.copy(me.g.position);if(eng){eng.rev=0;eng.rpm=0;eng.gear=0;eng.shift=0}camYaw=0;manual=false;mouseTarget=null;me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;score=0;wave=1;heat=charge=missileHold=0;_hudTimer=0;_lastInfoText='';_lastHp=-1;missileWasHeld=missileSalvoDone=false;missileLock=null;missileQueue=0;missileQueueTimer=0;missileQueueTarget=null;missileQueueIndex=0;hot=paused=false;$('pause').hidden=true;
+  me=tank(playerHullColor,0,0,true,lockedWeapon);me.hp=playerMaxHp;me.maxHp=playerMaxHp;applyPlayerHullVisual(me,playerHullId);lastPos.copy(me.g.position);if(eng){eng.rev=0;eng.rpm=0;eng.gear=0;eng.shift=0}camYaw=0;manual=false;mouseTarget=null;me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;score=0;wave=1;heat=charge=missileHold=0;railCharging=false;_hudTimer=0;_lastInfoText='';_lastHp=-1;missileWasHeld=missileSalvoDone=false;missileLock=null;missileQueue=0;missileQueueTimer=0;missileQueueTarget=null;missileQueueIndex=0;hot=paused=false;$('pause').hidden=true;
   document.body.classList.remove('in-lobby');
   spawn();playing=true;
   notifyState();
@@ -2152,7 +2181,7 @@ function smoothAngle(current,target,dt,state,key,response=11,maxSpeed=4.2){
   return current+Math.max(-Math.abs(error),Math.min(Math.abs(error),step));
 }
 function update(dt){
-  if(respawning){respawnTimer-=dt;if(respawnTimer<=0){if(me)scene.remove(me.g);const [sx,sz]=chooseRespawnPoint();me=tank(playerHullColor,sx,sz,true,lockedWeapon);me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;me.vel=0;place(me);respawning=false;spawnShieldTimer=2;spawnGhostBlink=0;$('spawnShield').hidden=false;updateLives();}else{return}}
+  if(respawning){respawnTimer-=dt;if(respawnTimer<=0){if(me)scene.remove(me.g);const [sx,sz]=chooseRespawnPoint();me=tank(playerHullColor,sx,sz,true,lockedWeapon);me.hp=playerMaxHp;me.maxHp=playerMaxHp;applyPlayerHullVisual(me,playerHullId);me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;me.vel=0;place(me);respawning=false;spawnShieldTimer=2;spawnGhostBlink=0;$('spawnShield').hidden=false;updateLives();}else{return}}
   if(spawnShieldTimer>0){spawnShieldTimer=Math.max(0,spawnShieldTimer-dt);spawnGhostBlink+=dt;$('spawnShield').textContent=`GHOST SHIELD · ${spawnShieldTimer.toFixed(1)}s`;me.g.visible=Math.floor(spawnGhostBlink*9)%2===0;if(spawnShieldTimer<=0){me.g.visible=true;$('spawnShield').hidden=true;}}
   crashCooldown=Math.max(0,crashCooldown-dt);
   me.cool-=dt;
@@ -2161,8 +2190,8 @@ function update(dt){
   const L=sticks.l,Rr=sticks.r,p=me.g.position;
   if(navigating&&waypoint){const dx=waypoint.x-p.x,dz=waypoint.z-p.z,dist=Math.hypot(dx,dz);if(dist<4){navigating=false;me.vel=0}else{const desired=Math.atan2(dx,dz);me.a=turn(me.a,desired,2.4*dt);drive=dist>7?1:.45;steer=0}}
   if(L&&Math.hypot(L.dx,L.dy)>10&&!navigating){if(Math.abs(L.dy)>8)drive=-L.dy/45;if(Math.abs(L.dx)>8)steer=-L.dx/45}
-  me.yaw=(me.yaw||0)+(steer*2-(me.yaw||0))*Math.min(1,5*dt);me.a+=me.yaw*dt;
-  move(me,drive*11,dt);
+  me.yaw=(me.yaw||0)+(steer*2*playerTurnMult-(me.yaw||0))*Math.min(1,5*dt);me.a+=me.yaw*dt;
+  move(me,drive*11*playerSpeedMult,dt);
   if(Math.abs(me.vel||0)>.65)crushNearbyBushes(p.x,p.z);
   updateFallenFlowers(dt);
   const cursorChanged=mouseMoved;
@@ -2215,12 +2244,21 @@ function update(dt){
   }else{
     missileHold=0;missileLock=null;missileWasHeld=false;missileSalvoDone=false;trackingSoundTarget=null;trackingPingTimer=0;updateTrackingMarker(null,0,dt);
     if(!(held&&w===1&&!hot))heat=Math.max(0,heat-.28*dt);if(heat<.3)hot=false;
-    if(W[w].beam){if(held&&me.cool<=0){charge+=dt/1.6;if(charge>=1){fire(me,true);charge=0}}else charge=0}
+    if(W[w].beam){
+      // Press FIRE once -> auto-charges to 100% and fires automatically!
+      if(held&&me.cool<=0&&!railCharging)railCharging=true;
+      if(railCharging){
+        charge+=dt/1.0;
+        if(charge>=1){fire(me,true);charge=0;railCharging=false}
+      }else if(me.cool>0){
+        charge=0;
+      }
+    }
     else if(held&&me.cool<=0&&!(w===1&&hot)){fire(me,true);if(w===1){heat=Math.min(1,heat+.032);if(heat>=1)hot=true}}
   }
   me.t.userData.gun.material.emissive.setRGB(heat,heat*heat*.3,0);
   const reload=1-Math.max(0,me.cool)/(me.max||1);
-  const [val,col,txt]=w===1?[heat,hot?'#e8321f':'#e89a2e',hot?'OVERHEATED':'Heat']:me.cool>0?[reload,'#999',  'Reloading']:W[w].beam?[charge,'#4fd0ff',charge?'Charging':'Hold FIRE to charge']:[1,'#5fbf4a','Ready'];
+  const [val,col,txt]=w===1?[heat,hot?'#e8321f':'#e89a2e',hot?'OVERHEATED':'Heat']:me.cool>0?[reload,'#999',  'Reloading']:W[w].beam?[charge,'#4fd0ff',railCharging?'Charging...':'Press FIRE to charge']:[1,'#5fbf4a','Ready'];
   const gb=$('gb');gb.firstChild.style.width=val*100+'%';gb.firstChild.style.background=col;gb.lastChild.textContent=txt;
   if(missileQueue>0){
     missileQueueTimer-=dt;
@@ -2284,7 +2322,7 @@ function update(dt){
     const hp=Math.max(0,me.hp);
     if(hp!==_lastHp){
       _lastHp=hp;
-      const li=$('life').firstChild;li.style.width=hp+'%';li.style.background=hp>50?'#5fbf4a':hp>25?'#e0a82e':'#d93a2a';$('life').lastChild.textContent='Armor '+hp;
+      const li=$('life').firstChild;const hpPct=Math.max(0,Math.min(100,(hp/playerMaxHp)*100));li.style.width=hpPct+'%';li.style.background=hpPct>50?'#5fbf4a':hpPct>25?'#e0a82e':'#d93a2a';$('life').lastChild.textContent='Armor '+Math.round(hp)+'/'+playerMaxHp;
     }
     minimap();updateCompass();
     if(!$('mapPanel').hidden)fullMap();
@@ -2352,6 +2390,7 @@ R.setAnimationLoop(t=>{
   const sunFocus=me?me.g.position:new V(145,0,95);
   sun.position.copy(sunFocus).addScaledVector(weatherNow.sunDir,95);
   sun.target.position.copy(sunFocus);
+  pyrolux.update(dt,cam);
   draw()
 });
 
@@ -2449,6 +2488,34 @@ _interval(()=>{
       start();
     },
     returnToLobby,
+    setPaused: (v) => { paused = !!v; if (paused) { down = firing = false; $('pause').hidden = true; } else { $('pause').hidden = true; } notifyState(); },
+    applyLoadout: ({ hullId, hullColor, weaponIndex } = {}) => {
+      const nextHull = hullId || playerHullId;
+      const spec = getHullById(nextHull);
+      playerHullId = spec.id;
+      playerHullSpec = spec;
+      playerHullColor = typeof hullColor === 'number' ? hullColor : spec.color;
+      playerMaxHp = spec.stats.maxHp;
+      playerSpeedMult = spec.stats.speedMult;
+      playerTurnMult = spec.stats.turnMult;
+      if (typeof weaponIndex === 'number') {
+        lockedWeapon = weaponIndex;
+        pick(lockedWeapon);
+      }
+      if (me) {
+        const px = me.g.position.x, pz = me.g.position.z, pa = me.a, paim = me.aim;
+        const hpRatio = Math.max(0.25, Math.min(1, me.hp / Math.max(1, me.maxHp || 100)));
+        scene.remove(me.g);
+        me = tank(playerHullColor, px, pz, true, lockedWeapon);
+        me.a = pa; me.aim = paim;
+        me.maxHp = playerMaxHp;
+        me.hp = Math.round(playerMaxHp * hpRatio);
+        applyPlayerHullVisual(me, playerHullId);
+        place(me);
+        _lastHp = -1;
+      }
+      notifyState();
+    },
     setWeapon: (i) => pick(i),
     setWeatherPreference,
     setTurretControl,
@@ -2464,6 +2531,7 @@ _interval(()=>{
     })),
     destroy: () => {
       document.body.classList.remove('single-turret-match');
+      pyrolux.dispose();
       R.setAnimationLoop(null);
       for (const off of _listeners) off();
       for (const id of _intervals) window.clearInterval(id);

@@ -791,6 +791,51 @@ body.in-lobby #tmenu {
   color: #ffe17a;
 }
 
+.grg-card.locked {
+  opacity: 0.42;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+.grg-cooldown-pill {
+  padding: 8px 14px;
+  border: 2.5px solid #14110f;
+  font-size: 0.96rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.grg-cooldown-pill.ready {
+  background: linear-gradient(180deg, #6fda54, #3d9a28);
+  color: #10200b;
+}
+
+.grg-cooldown-pill.locked {
+  background: rgba(185, 52, 38, 0.9);
+  color: #fff2dc;
+}
+
+#inMatchGarageBtn {
+  position: fixed;
+  right: calc(14px + 154px + 10px);
+  top: calc(14px + 139px + env(safe-area-inset-top, 0px));
+  z-index: 10;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(255, 225, 122, 0.55);
+  border-radius: 8px;
+  background: rgba(13, 22, 20, 0.86);
+  color: #ffe17a;
+  font: 800 10px var(--font-barlow-condensed), sans-serif;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+
+#inMatchGarageBtn:hover {
+  background: rgba(255, 225, 122, 0.22);
+}
+
 .grg-card small {
   font-family: var(--font-inter), sans-serif;
   font-size: 0.6rem;

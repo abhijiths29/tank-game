@@ -3,42 +3,58 @@ import * as THREE from "three";
 export const DEFAULT_HULL_ID = "mk4-olive";
 export const DEFAULT_WEAPON_INDEX = 0;
 
+/**
+ * 4 playable tanks: 1 original procedural MK-IV Woodland + 3 real Low Poly German FBX tanks
+ * (Leichttraktor, Pz-III J, Pz-VI Tiger) with distinct speed, turn rate, and armor stats.
+ */
 export const TANK_HULLS = [
   {
     id: "mk4-olive",
     name: "MK-IV Woodland",
-    tag: "ORIGINAL",
-    role: "Balanced standard olive armor.",
+    tag: "BALANCED",
+    role: "Original balanced olive armor.",
+    fbx: null,
+    targetLength: 4.6,
     color: 0x59683a,
     swatch: "#59683a",
     trim: 0x454c38,
+    stats: { maxHp: 100, speedMult: 1.0, turnMult: 1.0 },
   },
   {
-    id: "desert-viper",
-    name: "Desert Viper",
-    tag: "ARID",
-    role: "Sand-painted chassis for open plains.",
-    color: 0x9b8250,
-    swatch: "#9b8250",
-    trim: 0x6c5934,
+    id: "leichttraktor",
+    name: "Leichttraktor",
+    tag: "SCOUT",
+    role: "Fast & nimble light scout tank.",
+    fbx: "leichttraktor.fbx",
+    targetLength: 5.35,
+    color: 0x47494a,
+    swatch: "#47494a",
+    trim: 0x353738,
+    stats: { maxHp: 75, speedMult: 1.32, turnMult: 1.28 },
   },
   {
-    id: "arctic-fox",
-    name: "Arctic Fox",
-    tag: "FROST",
-    role: "Cold steel-slate winter plating.",
-    color: 0x768992,
-    swatch: "#768992",
-    trim: 0x4a5961,
+    id: "pz3j",
+    name: "Pz-III J",
+    tag: "MEDIUM",
+    role: "Agile medium panzer with steady armor.",
+    fbx: "pz3j.fbx",
+    targetLength: 4.95,
+    color: 0x47494a,
+    swatch: "#47494a",
+    trim: 0x353738,
+    stats: { maxHp: 115, speedMult: 1.06, turnMult: 1.04 },
   },
   {
-    id: "night-ops",
-    name: "Night Ops",
-    tag: "STEALTH",
-    role: "Dark charcoal tactical armor coat.",
-    color: 0x3b4246,
-    swatch: "#3b4246",
-    trim: 0x24292c,
+    id: "tiger",
+    name: "Pz-VI Tiger",
+    tag: "HEAVY",
+    role: "Heavy armored juggernaut, huge HP.",
+    fbx: "tiger.fbx",
+    targetLength: 5.55,
+    color: 0x47494a,
+    swatch: "#47494a",
+    trim: 0x353738,
+    stats: { maxHp: 165, speedMult: 0.8, turnMult: 0.78 },
   },
 ];
 
@@ -84,10 +100,6 @@ export function getTurretByIndex(index) {
 /**
  * Shared 3D turret builder used by BOTH the lobby hangar and the live battlefield.
  * weaponIndex === 0 preserves the EXACT original MK-IV Cannon turret design.
- *
- * Coordinate note: `gun` is rotated `gun.rotation.x = Math.PI / 2`,
- * so local +Y on `gun` points forward (+Z in turret space),
- * local +X is right, and local +Z is down.
  */
 export function buildTurretForWeapon(t, gun, hullColor, weaponIndex, { addBox, addCyl, makeMesh }) {
   t.children.slice().forEach((c) => {
@@ -95,7 +107,6 @@ export function buildTurretForWeapon(t, gun, hullColor, weaponIndex, { addBox, a
   });
   gun.clear();
 
-  // Reset base gun barrel visibility — Cannon uses it, custom turrets override via gun children.
   gun.position.set(0, 0.32, 2.3);
   gun.rotation.set(Math.PI / 2, 0, 0);
   if (gun.material) {
@@ -123,12 +134,9 @@ export function buildTurretForWeapon(t, gun, hullColor, weaponIndex, { addBox, a
     return makeMesh(g, c, 0, y, 0, t);
   };
 
-  // Common turret ring base
   addCyl(1, 1.05, 0.14, dark, 0, 0.03, -0.1, t, 16);
 
-  // ------------------------------------------------------------------
   // 0: CANNON — Saved EXACT ORIGINAL MK-IV heavy armored turret design
-  // ------------------------------------------------------------------
   if (weaponIndex === 0) {
     slab([[-0.32, 1.4], [0.32, 1.4], [1.15, 0.45], [1.08, -0.85], [-1.08, -0.85], [-1.15, 0.45]], 0.4, hullColor, 0.1);
     slab([[-0.26, 0.95], [0.26, 0.95], [0.78, 0.3], [0.74, -0.75], [-0.74, -0.75], [-0.78, 0.3]], 0.16, trim, 0.54);
@@ -164,76 +172,52 @@ export function buildTurretForWeapon(t, gun, hullColor, weaponIndex, { addBox, a
     return;
   }
 
-  // ------------------------------------------------------------------
   // 1: MACHINE GUN — Compact Twin Autocannon turret with ammo drums
-  // ------------------------------------------------------------------
   if (weaponIndex === 1) {
-    // Low-profile sloped turret body
     slab([[-0.48, 0.92], [0.48, 0.92], [0.96, 0.25], [0.9, -0.78], [-0.9, -0.78], [-0.96, 0.25]], 0.38, hullColor, 0.1);
     slab([[-0.42, 0.58], [0.42, 0.58], [0.68, 0.15], [0.66, -0.62], [-0.66, -0.62], [-0.68, 0.15]], 0.16, trim, 0.52);
-
-    // Rear ammo feed bustle
     addBox(1.18, 0.38, 0.56, trim, 0, 0.32, -1.04, t);
-    // Side drum magazines + brass belt accents
     for (const s of [-1, 1]) {
       addCyl(0.28, 0.28, 0.26, dark, s * 1.08, 0.36, -0.22, t, 14).rotation.z = Math.PI / 2;
       addCyl(0.18, 0.18, 0.29, 0x9b7a2c, s * 1.08, 0.36, -0.22, t, 10).rotation.z = Math.PI / 2;
       addBox(0.2, 0.14, 0.42, steel, s * 0.98, 0.34, 0.18, t);
     }
-    // Red-dot optics & top sensor hatch
     addBox(0.32, 0.24, 0.32, dark, 0.34, 0.8, 0.18, t);
     addBox(0.18, 0.08, 0.02, 0xff5a36, 0.34, 0.82, 0.35, t);
     addCyl(0.24, 0.28, 0.1, hullColor, -0.34, 0.74, -0.22, t, 10);
-    // Antenna
     addCyl(0.015, 0.024, 1.35, dark, -0.65, 1.26, -1.08, t, 5);
-    // Forward twin mantlet
     addBox(0.92, 0.34, 0.42, trim, 0, 0.32, 0.98, t);
-
-    // Twin vented rapid-fire autocannon barrels on gun group
     for (const s of [-0.26, 0.26]) {
-      addBox(0.22, 0.56, 0.22, dark, s, -0.82, 0, gun); // receiver jacket
-      addCyl(0.068, 0.075, 2.25, steel, s, 0.16, 0, gun, 10); // main barrel
-      addCyl(0.095, 0.095, 0.52, dark, s, -0.45, 0, gun, 10); // cooling shroud
+      addBox(0.22, 0.56, 0.22, dark, s, -0.82, 0, gun);
+      addCyl(0.068, 0.075, 2.25, steel, s, 0.16, 0, gun, 10);
+      addCyl(0.095, 0.095, 0.52, dark, s, -0.45, 0, gun, 10);
       for (const y of [-0.62, -0.44, -0.26, 0.55, 1.05]) {
-        addCyl(0.086, 0.086, 0.055, dark, s, y, 0, gun, 10); // barrel clamps / vents
+        addCyl(0.086, 0.086, 0.055, dark, s, y, 0, gun, 10);
       }
-      addCyl(0.09, 0.07, 0.18, dark, s, 1.34, 0, gun, 8); // flash hider
+      addCyl(0.09, 0.07, 0.18, dark, s, 1.34, 0, gun, 8);
     }
-    // Bridge clamp linking twin barrels
     addBox(0.68, 0.1, 0.14, trim, 0, 0.2, 0, gun);
     return;
   }
 
-  // ------------------------------------------------------------------
   // 2: MISSILES — Armored MLRS turret with twin 4-tube rocket pods
-  // ------------------------------------------------------------------
   if (weaponIndex === 2) {
-    // Wide armored core turret
     slab([[-0.76, 0.85], [0.76, 0.85], [1.02, -0.25], [0.94, -0.95], [-0.94, -0.95], [-1.02, -0.25]], 0.42, hullColor, 0.1);
     slab([[-0.56, 0.55], [0.56, 0.55], [0.72, -0.68], [-0.72, -0.68]], 0.18, trim, 0.55);
-
-    // Rear power/exhaust housing
     addBox(1.52, 0.42, 0.62, trim, 0, 0.34, -1.16, t);
     for (let i = 0; i < 4; i++) {
       addBox(0.22, 0.06, 0.4, dark, -0.48 + i * 0.32, 0.56, -1.16, t);
     }
-
-    // Center targeting radar mast + spinning-style dish bar
     addCyl(0.08, 0.12, 0.52, steel, 0, 0.96, -0.15, t, 8);
     addBox(0.86, 0.16, 0.14, dark, 0, 1.24, -0.15, t);
     addBox(0.18, 0.12, 0.04, 0xff9a36, 0, 1.24, -0.07, t);
-
-    // Twin armored launcher trunnions
     for (const s of [-1, 1]) {
       addBox(0.22, 0.42, 0.62, steel, s * 1.12, 0.44, -0.1, t);
     }
-
-    // Twin 4-tube rocket pods attached to gun (pitch/recoil together!)
     for (const s of [-1.22, 1.22]) {
       addBox(0.72, 1.85, 0.72, trim, s, -1.42, -0.18, gun);
-      addBox(0.78, 0.12, 0.78, dark, s, -0.52, -0.18, gun); // front collar
-      addBox(0.78, 0.12, 0.78, dark, s, -2.32, -0.18, gun); // rear collar
-      // 4 visible launch tubes with red warhead tips peeking out the front
+      addBox(0.78, 0.12, 0.78, dark, s, -0.52, -0.18, gun);
+      addBox(0.78, 0.12, 0.78, dark, s, -2.32, -0.18, gun);
       for (const dx of [-0.17, 0.17]) {
         for (const dz of [-0.17, 0.17]) {
           addCyl(0.115, 0.115, 0.18, dark, s + dx, -0.44, -0.18 + dz, gun, 10);
@@ -241,18 +225,13 @@ export function buildTurretForWeapon(t, gun, hullColor, weaponIndex, { addBox, a
         }
       }
     }
-    // Center sight bar connecting both pods
     addBox(1.8, 0.14, 0.2, steel, 0, -1.35, -0.18, gun);
     return;
   }
 
-  // ------------------------------------------------------------------
   // 3: RAILGUN — Sleek dual-rail EM Gauss Lance with cyan energy coils
-  // ------------------------------------------------------------------
   slab([[-0.28, 1.55], [0.28, 1.55], [1.05, 0.45], [0.95, -1.15], [-0.95, -1.15], [-1.05, 0.45]], 0.36, hullColor, 0.1);
   slab([[-0.22, 1.15], [0.22, 1.15], [0.68, 0.35], [0.64, -0.95], [-0.64, -0.95], [-0.68, 0.35]], 0.15, trim, 0.5);
-
-  // Rear capacitor bank with glowing cyan strips & cooling fins
   addBox(1.36, 0.46, 0.72, dark, 0, 0.36, -1.38, t);
   for (const s of [-1, 1]) {
     addBox(0.14, 0.36, 0.58, 0x3ec8f2, s * 0.62, 0.36, -1.38, t);
@@ -261,26 +240,39 @@ export function buildTurretForWeapon(t, gun, hullColor, weaponIndex, { addBox, a
     }
     addCyl(0.014, 0.02, 1.4, dark, s * 0.78, 1.28, -1.18, t, 5);
   }
-  // Sleek targeting pod
   addBox(0.32, 0.2, 0.42, dark, 0.38, 0.76, 0.12, t);
   addBox(0.2, 0.08, 0.02, 0x5ae0ff, 0.38, 0.76, 0.34, t);
-  // Angular barrel shroud mount
   addBox(0.68, 0.36, 0.48, trim, 0, 0.32, 1.32, t);
 
-  // Dual parallel electromagnetic rails + glowing core strip
-  for (const s of [-0.17, 0.17]) {
-    addBox(0.1, 2.95, 0.24, dark, s, 0.38, 0, gun);
-    addBox(0.045, 2.85, 0.14, steel, s * 1.12, 0.38, 0, gun);
+  // Redesigned sleek tapered EM Gauss Cannon barrel (no blocky stepped slabs!)
+  // Armored tapered breech housing
+  addCyl(0.2, 0.28, 0.85, dark, 0, -0.58, 0, gun, 8);
+  addBox(0.54, 0.62, 0.34, trim, 0, -0.62, 0, gun);
+  // Side cooling vent fins along the breech
+  for (const s of [-1, 1]) {
+    for (const y of [-0.78, -0.58, -0.38]) {
+      addBox(0.08, 0.06, 0.4, steel, s * 0.31, y, 0, gun);
+    }
   }
-  // Bright glowing plasma energy core running between the rails
-  addBox(0.11, 2.65, 0.09, 0x5ae0ff, 0, 0.42, 0, gun);
-  // Magnetic accelerator coil rings along the lance
-  for (const y of [-0.72, -0.18, 0.36, 0.9, 1.44]) {
-    addBox(0.56, 0.13, 0.36, trim, 0, y, 0, gun);
-    addBox(0.46, 0.055, 0.39, 0x38d6ff, 0, y, 0, gun);
+  // Slender cylindrical plasma conduit core running straight down the center
+  addCyl(0.055, 0.065, 2.75, 0x5ae0ff, 0, 0.65, 0, gun, 10);
+  // Twin sculpted tapered magnetic accelerator rails (sleek parallel fins top & bottom/sides)
+  for (const s of [-1, 1]) {
+    // Upper/lower beveled steel blades framing the glowing plasma core
+    addBox(0.09, 2.85, 0.14, dark, s * 0.15, 0.68, 0, gun);
+    addBox(0.04, 2.65, 0.08, steel, s * 0.21, 0.62, 0, gun);
+    // Subtle glowing inner rail strip facing the plasma channel
+    addBox(0.025, 2.55, 0.06, 0x3ed9ff, s * 0.095, 0.66, 0, gun);
   }
-  // Focused muzzle prongs
-  for (const s of [-0.18, 0.18]) {
-    addBox(0.08, 0.34, 0.18, 0x5ae0ff, s, 1.88, 0, gun);
+  // Sleek hexagonal accelerator coil collars spaced smoothly along the barrel
+  for (const y of [-0.08, 0.48, 1.04, 1.56]) {
+    const r = 0.23 - (y + 0.08) * 0.02;
+    addCyl(r, r + 0.015, 0.11, trim, 0, y, 0, gun, 6);
+    addCyl(r + 0.008, r + 0.008, 0.045, 0x38d6ff, 0, y, 0, gun, 6);
+  }
+  // Forked slim muzzle emitter prongs with glowing tips
+  for (const s of [-1, 1]) {
+    addBox(0.055, 0.46, 0.12, dark, s * 0.135, 2.08, 0, gun);
+    addBox(0.04, 0.16, 0.09, 0x6ae8ff, s * 0.135, 2.28, 0, gun);
   }
 }

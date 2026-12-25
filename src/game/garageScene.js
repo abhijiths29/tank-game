@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { buildShowcaseTank } from "@/game/tankMesh";
+import { loadFbxTank } from "@/game/fbxTankLoader";
+import { getHullById } from "@/game/tankCatalog";
 
 // Corrugated cobalt-blue sheet-metal wall texture (matching reference photo vibe)
 function createBlueWallTexture() {
@@ -254,8 +256,10 @@ function createTarpTexture() {
 export function mountGarageScene(host, initialLoadout = {}) {
   host.replaceChildren();
   let disposed = false;
-  let currentHullColor = typeof initialLoadout.hullColor === "number" ? initialLoadout.hullColor : 0x59683a;
+  let currentHullId = initialLoadout.hullId || "mk4-olive";
+  let currentHullColor = typeof initialLoadout.hullColor === "number" ? initialLoadout.hullColor : getHullById(currentHullId).color;
   let currentWeaponIndex = typeof initialLoadout.weaponIndex === "number" ? initialLoadout.weaponIndex : 0;
+  let swapSeq = 0;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
@@ -582,6 +586,41 @@ export function mountGarageScene(host, initialLoadout = {}) {
   pivot.add(tankObj.g);
   scene.add(pivot);
 
+  const applyHullMesh = async (hullId, hullColor, weaponIndex) => {
+    const seq = ++swapSeq;
+    const spec = getHullById(hullId);
+    if (spec.fbx) {
+      const fbxData = await loadFbxTank(spec.fbx, spec.targetLength);
+      if (disposed || seq !== swapSeq) return;
+      const rotY = tankObj?.t?.rotation?.y || 0;
+      pivot.remove(tankObj.g);
+      // Build custom Rustyard turret in matching panzer-grey hull color & mount on FBX hull!
+      const custom = buildShowcaseTank(spec.color, weaponIndex);
+      custom.g.children.slice().forEach((c) => {
+        if (c !== custom.t) custom.g.remove(c);
+      });
+      custom.g.add(fbxData.model);
+      if (fbxData.turretMount) {
+        custom.t.position.set(fbxData.turretMount.x, fbxData.turretMount.y, fbxData.turretMount.z);
+      }
+      custom.g.position.set(0, 0.05, 0);
+      custom.t.rotation.y = rotY;
+      pivot.add(custom.g);
+      tankObj = custom;
+    } else {
+      if (disposed || seq !== swapSeq) return;
+      const rotY = tankObj?.t?.rotation?.y || 0;
+      pivot.remove(tankObj.g);
+      tankObj = buildShowcaseTank(hullColor, weaponIndex);
+      tankObj.g.position.set(0, 0.05, 0);
+      tankObj.t.rotation.y = rotY;
+      pivot.add(tankObj.g);
+    }
+  };
+  if (getHullById(currentHullId).fbx) {
+    applyHullMesh(currentHullId, currentHullColor, currentWeaponIndex);
+  }
+
   // Interactive 360° drag-to-rotate & scroll-to-zoom
   let yaw = 0.68;
   let yawVel = 0;
@@ -664,21 +703,18 @@ export function mountGarageScene(host, initialLoadout = {}) {
   });
 
   return {
-    setLoadout: ({ hullColor, weaponIndex }) => {
-      const nextColor = typeof hullColor === "number" ? hullColor : currentHullColor;
+    setLoadout: ({ hullId, hullColor, weaponIndex }) => {
+      const nextHullId = hullId || currentHullId;
+      const nextColor = typeof hullColor === "number" ? hullColor : getHullById(nextHullId).color;
       const nextWeapon = typeof weaponIndex === "number" ? weaponIndex : currentWeaponIndex;
-      if (nextColor !== currentHullColor) {
+      if (nextHullId !== currentHullId || nextColor !== currentHullColor) {
+        currentHullId = nextHullId;
         currentHullColor = nextColor;
         currentWeaponIndex = nextWeapon;
-        const rotY = tankObj.t.rotation.y;
-        pivot.remove(tankObj.g);
-        tankObj = buildShowcaseTank(currentHullColor, currentWeaponIndex);
-        tankObj.g.position.set(0, 0.05, 0);
-        tankObj.t.rotation.y = rotY;
-        pivot.add(tankObj.g);
+        applyHullMesh(currentHullId, currentHullColor, currentWeaponIndex);
       } else if (nextWeapon !== currentWeaponIndex) {
         currentWeaponIndex = nextWeapon;
-        tankObj.setTurret(currentWeaponIndex, currentHullColor);
+        if (!tankObj.isFbx) tankObj.setTurret(currentWeaponIndex, currentHullColor);
       }
     },
     destroy: () => {

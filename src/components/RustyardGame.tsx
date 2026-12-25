@@ -17,19 +17,21 @@ import { DEFAULT_HULL_ID, DEFAULT_WEAPON_INDEX, getHullById } from "@/game/tankC
 type AppPhase = "lobby" | "garage" | "loading" | "playing";
 
 interface HangarApi {
-  setLoadout: (loadout: { hullColor: number; weaponIndex: number }) => void;
+  setLoadout: (loadout: { hullId: string; hullColor: number; weaponIndex: number }) => void;
   resetView: () => void;
   destroy: () => void;
 }
 
 interface GarageApi {
-  setLoadout: (loadout: { hullColor: number; weaponIndex: number }) => void;
+  setLoadout: (loadout: { hullId: string; hullColor: number; weaponIndex: number }) => void;
   destroy: () => void;
 }
 
 interface EngineApi {
   destroy: () => void;
   toggleSound: () => void;
+  setPaused: (paused: boolean) => void;
+  applyLoadout: (loadout: { hullId?: string; hullColor?: number; weaponIndex?: number }) => void;
   setWeapon: (index: number) => void;
   setWeatherPreference: (mode: WeatherPreference) => void;
   setTurretControl: (mode: TurretControlMode) => void;
@@ -50,9 +52,11 @@ const STORAGE_BEST_SCORE = "rustyard.bestScore";
 const STORAGE_BEST_WAVE = "rustyard.bestWave";
 const STORAGE_HULL_ID = "rustyard.hullId";
 const STORAGE_WEAPON_INDEX = "rustyard.weaponIndex";
+const GARAGE_COOLDOWN_MS = 3 * 60 * 1000;
 
 export default function RustyardGame() {
   const hostRef = useRef<HTMLDivElement>(null);
+  const inMatchGarageHostRef = useRef<HTMLDivElement>(null);
   const hangarRef = useRef<HangarApi | null>(null);
   const garageRef = useRef<GarageApi | null>(null);
   const engineRef = useRef<EngineApi | null>(null);
@@ -60,6 +64,9 @@ export default function RustyardGame() {
   const bestWaveRef = useRef(0);
 
   const [phase, setPhase] = useState<AppPhase>("lobby");
+  const [inMatchGarage, setInMatchGarage] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [cooldownSecs, setCooldownSecs] = useState(0);
   const [callsign, setCallsign] = useState("PILOT-01");
   const [bestScore, setBestScore] = useState(0);
   const [bestWave, setBestWave] = useState(0);
@@ -111,6 +118,18 @@ export default function RustyardGame() {
     }
   }, [phase]);
 
+  // Tick 3-minute in-match garage cooldown timer cleanly every second
+  useEffect(() => {
+    const tick = () => {
+      const remain = Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000));
+      setCooldownSecs(remain);
+    };
+    tick();
+    if (cooldownUntil <= Date.now()) return;
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [cooldownUntil]);
+
   // Mount the lightweight interactive 3D hangar turntable while in the lobby
   useEffect(() => {
     if (phase !== "lobby") return;
@@ -118,6 +137,7 @@ export default function RustyardGame() {
     if (!host) return;
 
     const api = mountHangarScene(host, {
+      hullId: selectedHullId,
       hullColor: getHullById(selectedHullId).color,
       weaponIndex: selectedWeapon,
     });
@@ -134,18 +154,21 @@ export default function RustyardGame() {
   useEffect(() => {
     if (phase !== "lobby" || !hangarRef.current) return;
     hangarRef.current.setLoadout({
+      hullId: selectedHullId,
       hullColor: getHullById(selectedHullId).color,
       weaponIndex: selectedWeapon,
     });
   }, [phase, selectedHullId, selectedWeapon]);
 
-  // Mount the dedicated full-screen 3D Military Camp Garage scene while in "garage" phase
+  // Mount the dedicated full-screen 3D Military Camp Garage scene while in "garage" phase or in-match garage
   useEffect(() => {
-    if (phase !== "garage") return;
-    const host = hostRef.current;
+    const active = phase === "garage" || (phase === "playing" && inMatchGarage);
+    if (!active) return;
+    const host = phase === "garage" ? hostRef.current : inMatchGarageHostRef.current;
     if (!host) return;
 
     const api = mountGarageScene(host, {
+      hullId: selectedHullId,
       hullColor: getHullById(selectedHullId).color,
       weaponIndex: selectedWeapon,
     });
@@ -156,16 +179,17 @@ export default function RustyardGame() {
       api.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase]);
+  }, [phase, inMatchGarage]);
 
   // Live-update the military garage tank & turret when selecting hulls or turrets
   useEffect(() => {
-    if (phase !== "garage" || !garageRef.current) return;
+    if ((phase !== "garage" && !inMatchGarage) || !garageRef.current) return;
     garageRef.current.setLoadout({
+      hullId: selectedHullId,
       hullColor: getHullById(selectedHullId).color,
       weaponIndex: selectedWeapon,
     });
-  }, [phase, selectedHullId, selectedWeapon]);
+  }, [phase, inMatchGarage, selectedHullId, selectedWeapon]);
 
   // Mount the battle engine when leaving the lobby ("loading" -> "playing") and keep it alive
   // until the player returns to "lobby" (or unmounts).
@@ -187,6 +211,7 @@ export default function RustyardGame() {
 
     mountRustyardGame(host, controller.signal, {
       initialOptions: {
+        hullId: selectedHullId,
         hullColor: getHullById(selectedHullId).color,
         weaponIndex: selectedWeapon,
         turretControl,
@@ -273,22 +298,58 @@ export default function RustyardGame() {
     }
   }, []);
 
-  const handleSelectHull = useCallback((hullId: string) => {
-    setSelectedHullId(hullId);
-    try {
-      window.localStorage.setItem(STORAGE_HULL_ID, hullId);
-    } catch {
-      // ignore
-    }
+  const handleSelectHull = useCallback(
+    (hullId: string) => {
+      if (hullId === selectedHullId) return;
+      if (phase === "playing" && inMatchGarage && cooldownUntil > Date.now()) return;
+      setSelectedHullId(hullId);
+      try {
+        window.localStorage.setItem(STORAGE_HULL_ID, hullId);
+      } catch {
+        // ignore
+      }
+      if (phase === "playing" && engineRef.current) {
+        engineRef.current.applyLoadout({
+          hullId,
+          hullColor: getHullById(hullId).color,
+          weaponIndex: selectedWeapon,
+        });
+        setCooldownUntil(Date.now() + GARAGE_COOLDOWN_MS);
+      }
+    },
+    [phase, inMatchGarage, cooldownUntil, selectedHullId, selectedWeapon]
+  );
+
+  const handleSelectWeapon = useCallback(
+    (index: number) => {
+      if (index === selectedWeapon) return;
+      if (phase === "playing" && inMatchGarage && cooldownUntil > Date.now()) return;
+      setSelectedWeapon(index);
+      try {
+        window.localStorage.setItem(STORAGE_WEAPON_INDEX, String(index));
+      } catch {
+        // ignore
+      }
+      if (phase === "playing" && engineRef.current) {
+        engineRef.current.applyLoadout({
+          hullId: selectedHullId,
+          hullColor: getHullById(selectedHullId).color,
+          weaponIndex: index,
+        });
+        setCooldownUntil(Date.now() + GARAGE_COOLDOWN_MS);
+      }
+    },
+    [phase, inMatchGarage, cooldownUntil, selectedHullId, selectedWeapon]
+  );
+
+  const handleOpenInMatchGarage = useCallback(() => {
+    engineRef.current?.setPaused(true);
+    setInMatchGarage(true);
   }, []);
 
-  const handleSelectWeapon = useCallback((index: number) => {
-    setSelectedWeapon(index);
-    try {
-      window.localStorage.setItem(STORAGE_WEAPON_INDEX, String(index));
-    } catch {
-      // ignore
-    }
+  const handleCloseInMatchGarage = useCallback(() => {
+    setInMatchGarage(false);
+    engineRef.current?.setPaused(false);
   }, []);
 
   const handleToggleSound = useCallback(() => {
@@ -604,6 +665,37 @@ export default function RustyardGame() {
           onResetRecords={handleResetRecords}
           lastBattle={lastBattle}
         />
+      )}
+
+      {phase === "playing" && !inMatchGarage && (
+        <button
+          type="button"
+          id="inMatchGarageBtn"
+          onClick={handleOpenInMatchGarage}
+          title="Open Military Garage (paused, 3 min swap cooldown)"
+        >
+          GARAGE
+        </button>
+      )}
+
+      {phase === "playing" && inMatchGarage && (
+        <>
+          <div
+            ref={inMatchGarageHostRef}
+            style={{ position: "fixed", inset: 0, zIndex: 24, background: "#091f42" }}
+          />
+          <GarageScreen
+            weapons={DEFAULT_WEAPONS}
+            selectedHullId={selectedHullId}
+            onSelectHull={handleSelectHull}
+            selectedWeapon={selectedWeapon}
+            onSelectWeapon={handleSelectWeapon}
+            onBackToLobby={handleCloseInMatchGarage}
+            onStartBattle={handleCloseInMatchGarage}
+            inMatch
+            cooldownSecs={cooldownSecs}
+          />
+        </>
       )}
 
       {phase === "garage" && (
