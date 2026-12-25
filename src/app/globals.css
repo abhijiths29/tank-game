@@ -480,3 +480,197 @@ html.is-touch-device #snd{
   #weaponBar button .weaponGlyph{font-size:15px!important}
   #weaponBar button small{font-size:6.5px!important}
 }
+
+/* =====================================================================
+   Clean In-Game HUD Overhaul (lobby-styled Score, circular minimap,
+   scrolling N/E/S/W compass tape, hidden #sbar, Settings button)
+   ===================================================================== */
+/* Hide legacy life hearts, old flat health/heat bars & status bar */
+#sbar,#lives,#life,#gb{display:none!important}
+
+/* Curved segmented side arc gauges flanking the player tank (Tanki-style) */
+#tankArcs{
+  position:fixed;
+  left:50%;
+  top:58%;
+  transform:translate(-50%,-50%);
+  width:min(360px,68vw);
+  aspect-ratio:360/280;
+  pointer-events:none;
+  z-index:6;
+  filter:drop-shadow(0 2px 6px rgba(0,0,0,.45));
+}
+#tankArcs svg{
+  display:block;
+  width:100%;
+  height:100%;
+}
+#arcHpText,#arcGaugeText{
+  position:absolute;
+  bottom:3%;
+  font-family:var(--font-barlow-condensed),Impact,sans-serif;
+  font-size:.86rem;
+  font-weight:900;
+  letter-spacing:.08em;
+  text-shadow:0 1.5px 3px rgba(0,0,0,.92),0 0 6px rgba(0,0,0,.6);
+  white-space:nowrap;
+}
+#arcHpText{left:17%;transform:translateX(-50%)}
+#arcGaugeText{right:17%;transform:translateX(50%)}
+
+@media (max-height:540px){
+  #tankArcs{
+    width:min(245px,52vw);
+    top:57%;
+  }
+  #arcHpText,#arcGaugeText{font-size:.66rem}
+}
+
+/* Illustrated teal-and-cream tactical map panel theme */
+#mapCard{
+  background:linear-gradient(180deg,#15524a,#0e3a34)!important;
+  border:2.5px solid #e8d2a2!important;
+  border-radius:16px!important;
+  box-shadow:0 18px 48px rgba(0,0,0,.62)!important;
+}
+#mapHead{
+  color:#f6ebd2!important;
+  border-bottom:1px solid rgba(232,210,162,.28)!important;
+}
+#mapHead button,#mapActions button{
+  background:#1c665c!important;
+  color:#f7eed9!important;
+  border:1.5px solid rgba(232,210,162,.58)!important;
+  border-radius:8px!important;
+}
+#mapHead button:hover,#mapActions button:hover{
+  background:#df7f3c!important;
+  color:#18120c!important;
+  border-color:#f6ebd2!important;
+}
+#mapHint{color:rgba(244,234,210,.82)!important}
+
+/* Pure circular minimap — no square frame, padding, or background box */
+#map{
+  border-radius:50%!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  padding:0!important;
+}
+
+/* Sleek tactical dark-glass Score pill with crisp gold accent */
+#info.scoreBadge{
+  left:calc(14px + env(safe-area-inset-left,0px))!important;
+  top:calc(14px + env(safe-area-inset-top,0px))!important;
+  display:inline-flex!important;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:1px;
+  min-width:92px;
+  padding:7px 16px 8px 14px!important;
+  white-space:nowrap!important;
+  background:linear-gradient(180deg,rgba(20,26,30,.78),rgba(10,14,17,.86))!important;
+  border:1px solid rgba(255,255,255,.16)!important;
+  border-top:2.5px solid #e6c16c!important;
+  border-radius:10px!important;
+  clip-path:none!important;
+  box-shadow:0 8px 22px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.08)!important;
+  backdrop-filter:blur(10px)!important;
+  -webkit-backdrop-filter:blur(10px)!important;
+  color:#fff!important;
+  font-family:var(--font-barlow-condensed),Impact,sans-serif!important;
+  letter-spacing:.08em!important;
+  line-height:1!important;
+  pointer-events:none;
+}
+#info.scoreBadge .scoreLabel{
+  font-size:.66rem;
+  font-weight:700;
+  font-style:normal;
+  letter-spacing:.18em;
+  color:rgba(232,212,162,.88);
+  text-shadow:none;
+}
+#info.scoreBadge #scoreNum{
+  font-size:1.65rem;
+  font-weight:800;
+  font-style:normal;
+  font-variant-numeric:tabular-nums;
+  color:#f8f5ec;
+  text-shadow:0 2px 6px rgba(0,0,0,.45);
+}
+
+/* Minimal top-center horizontal scrolling compass tape + match timer underneath */
+#navBar{
+  top:calc(8px + env(safe-area-inset-top,0px))!important;
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:center!important;
+  gap:4px!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  pointer-events:none;
+  width:min(460px,54vw)!important;
+  max-width:54vw!important;
+}
+#compassTape{
+  display:block;
+  width:100%;
+  height:auto;
+}
+#matchTimer{
+  padding:2px 14px 3px;
+  border-radius:999px;
+  background:rgba(12,16,20,.62);
+  border:1px solid rgba(255,255,255,.16);
+  color:#f4f7f9;
+  font-family:var(--font-barlow-condensed),Impact,sans-serif;
+  font-size:.98rem;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+  letter-spacing:.12em;
+  line-height:1.1;
+  text-shadow:0 1px 3px rgba(0,0,0,.75);
+  box-shadow:0 4px 12px rgba(0,0,0,.28);
+}
+#matchTimer.urgent{
+  color:#ff8672;
+  border-color:rgba(255,104,80,.55);
+  background:rgba(48,14,12,.72);
+}
+
+@media (max-height:540px){
+  #info.scoreBadge{
+    min-width:68px;
+    padding:4px 10px 5px!important;
+    border-radius:8px!important;
+    border-top-width:2px!important;
+  }
+  #info.scoreBadge .scoreLabel{font-size:.55rem!important}
+  #info.scoreBadge #scoreNum{font-size:1.15rem!important}
+  #navBar{width:min(320px,48vw)!important;max-width:48vw!important;gap:2px!important}
+  #matchTimer{font-size:.78rem;padding:1px 10px 2px}
+  #inGameSettingsBtn{
+    right:calc(8px + env(safe-area-inset-right,0px) + 82px + 6px)!important;
+    top:calc(74px + env(safe-area-inset-top,0px))!important;
+    width:30px!important;
+    height:30px!important;
+    border-radius:8px!important;
+  }
+  #inGameSettingsBtn svg{width:15px;height:15px}
+}
+@media (pointer:coarse) and (min-height:541px){
+  #inGameSettingsBtn{
+    right:calc(12px + env(safe-area-inset-right,0px) + 118px + 8px)!important;
+    top:calc(98px + env(safe-area-inset-top,0px))!important;
+    width:36px!important;
+    height:36px!important;
+    border-radius:10px!important;
+  }
+  #inGameSettingsBtn svg{width:18px;height:18px}
+}

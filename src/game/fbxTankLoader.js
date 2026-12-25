@@ -87,18 +87,20 @@ export async function loadFbxTank(fileName, targetLength = 4.8) {
   }
 
   const wheelNodes = [];
+  const trackMeshes = [];
   model.traverse((node) => {
     if (!node.isMesh) return;
     node.castShadow = true;
     node.receiveShadow = true;
     const fullName = `${node.name || ""} ${node.parent?.name || ""}`;
     if (/track/i.test(fullName)) {
-      // Match turret color (#47494a) cleanly with no stretched atlas map
+      // Exact original FBX track mesh (no added boxes, no UV dependency!)
       node.material = new THREE.MeshStandardMaterial({
         color: 0x47494a,
         roughness: 0.72,
         metalness: 0.16,
       });
+      trackMeshes.push(node);
     } else {
       node.material = new THREE.MeshStandardMaterial({
         color: 0xffffff,
@@ -174,10 +176,87 @@ export async function loadFbxTank(fileName, targetLength = 4.8) {
     wheelPivots.push({ pivot, radius: Math.max(0.2, wSize.y * 0.5) });
   }
 
+  // Attach a zero-flicker local-space perimeter tread shader onto the EXACT original FBX track meshes
+  // (ignores the broken 8x1 palette UVs, adds ZERO extra geometry, rolls smoothly forward & backward!).
+  const trackUniforms = [];
+  for (const tMesh of trackMeshes) {
+    root.updateMatrixWorld(true);
+    const tb = new THREE.Box3().setFromObject(tMesh);
+    const tMin = tb.min.clone();
+    const tMax = tb.max.clone();
+    root.worldToLocal(tMin);
+    root.worldToLocal(tMax);
+    const cy = (tMin.y + tMax.y) * 0.5;
+    const halfH = Math.max(0.18, (tMax.y - tMin.y) * 0.5);
+    const zBack = tMin.z + halfH;
+    const zFront = tMax.z - halfH;
+    const straightLen = Math.max(0.1, zFront - zBack);
+    const arcLen = Math.PI * halfH;
+    const totalLen = 2 * straightLen + 2 * arcLen;
+
+    const u = {
+      uTrackPhase: { value: 0 },
+      uCy: { value: cy },
+      uR: { value: halfH },
+      uZBack: { value: zBack },
+      uZFront: { value: zFront },
+      uStraight: { value: straightLen },
+      uArc: { value: arcLen },
+      uTotal: { value: totalLen },
+    };
+    trackUniforms.push(u);
+
+    // Precompute root-local matrix relative to this track mesh so vertex shader is invariant to tank movement/yaw
+    const toRoot = new THREE.Matrix4().multiplyMatrices(
+      new THREE.Matrix4().copy(root.matrixWorld).invert(),
+      tMesh.matrixWorld
+    );
+    const mat = tMesh.material;
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.uniforms.uToRoot = { value: toRoot };
+      sh.vertexShader =
+        "uniform mat4 uToRoot;\nvarying vec2 vTrkYZ;\n" +
+        sh.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvec4 _rp = uToRoot * vec4(transformed, 1.0);\nvTrkYZ = _rp.yz;"
+        );
+      sh.fragmentShader =
+        "uniform float uTrackPhase,uCy,uR,uZBack,uZFront,uStraight,uArc,uTotal;\nvarying vec2 vTrkYZ;\n" +
+        sh.fragmentShader.replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          float _y = vTrkYZ.x - uCy;
+          float _z = vTrkYZ.y;
+          float _s = 0.0;
+          if (_z > uZFront) {
+            float _a = atan(_y, _z - uZFront);
+            _s = uStraight + (1.5707963 - _a) * uR;
+          } else if (_z < uZBack) {
+            // Clockwise from bottom (-pi/2) -> rear (pi) -> top (+pi/2) matching top/front/bottom flow
+            float _a = atan(_y, _z - uZBack);
+            float _cw = -1.5707963 - _a;
+            if (_cw < 0.0) _cw += 6.2831853;
+            _s = 2.0 * uStraight + uArc + _cw * uR;
+          } else if (_y >= 0.0) {
+            _s = _z - uZBack;
+          } else {
+            _s = uStraight + uArc + (uZFront - _z);
+          }
+          // Smooth, flicker-free rolling steel link bands matching #47494a turret tone
+          float _p = fract((_s - uTrackPhase) * 4.2);
+          float _link = smoothstep(0.06, 0.16, _p) * (1.0 - smoothstep(0.76, 0.86, _p));
+          diffuseColor.rgb = mix(diffuseColor.rgb * 0.56, diffuseColor.rgb * 1.24, _link);`
+        );
+    };
+    mat.customProgramCacheKey = () => "fbx-rolling-track";
+  }
+
   return {
     model: root,
     turretMesh: null,
     turretMount,
     wheelPivots,
+    trackUniforms,
   };
 }

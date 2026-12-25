@@ -6,6 +6,7 @@ body.in-lobby #mapPanel,
 body.in-lobby #wb,
 body.in-lobby #dmg,
 body.in-lobby #gb,
+body.in-lobby #tankArcs,
 body.in-lobby #pb,
 body.in-lobby #pause,
 body.in-lobby #snd,
@@ -816,23 +817,24 @@ body.in-lobby #tmenu {
   color: #fff2dc;
 }
 
-#inMatchGarageBtn {
+#inGameSettingsBtn {
   position: fixed;
   right: calc(14px + 154px + 10px);
   top: calc(14px + 139px + env(safe-area-inset-top, 0px));
   z-index: 10;
-  height: 30px;
-  padding: 0 9px;
-  border: 1px solid rgba(255, 225, 122, 0.55);
-  border-radius: 8px;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 2px solid rgba(255, 225, 122, 0.55);
+  border-radius: 10px;
   background: rgba(13, 22, 20, 0.86);
   color: #ffe17a;
-  font: 800 10px var(--font-barlow-condensed), sans-serif;
-  letter-spacing: 0.1em;
   cursor: pointer;
 }
 
-#inMatchGarageBtn:hover {
+#inGameSettingsBtn:hover {
   background: rgba(255, 225, 122, 0.22);
 }
 

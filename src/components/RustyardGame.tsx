@@ -395,32 +395,15 @@ export default function RustyardGame() {
       />
 
       {/* Active gameplay HUD (hidden cleanly outside phase === "playing" via body.in-lobby) */}
-      <div id="info" className="p" />
+      <div id="info" className="scoreBadge" aria-label="Score">
+        <span className="scoreLabel">SCORE</span>
+        <strong id="scoreNum">0</strong>
+      </div>
       <canvas id="map" width={260} height={260} title="Open tactical map" />
 
-      <div id="navBar" aria-label="Game navigation">
-        <div id="navBrand">
-          <span className="navBrandMark">RY</span>
-          <span className="navBrandText">
-            FIELD<span> OPS</span>
-          </span>
-        </div>
-        <div id="navTabs">
-          <button id="openNavMap" className="navTab active" type="button">
-            <span className="navTabIcon">⌖</span> MAP
-          </button>
-          <div className="navTab navCompassTab">
-            <span className="navTabIcon">✥</span>
-            <span id="cardinal">N</span> <strong id="heading">000°</strong>
-          </div>
-          <div className="navTab navRouteTab">
-            <span className="navTabIcon">➤</span>
-            <span id="navStatus">NO WAYPOINT</span>
-          </div>
-        </div>
-        <button id="cancelNav" className="navStop" type="button">
-          STOP
-        </button>
+      <div id="navBar" aria-label="Compass and match timer">
+        <canvas id="compassTape" width={460} height={40} />
+        <div id="matchTimer" aria-label="Time remaining">10:00</div>
       </div>
 
       <div id="mapPanel" hidden>
@@ -470,6 +453,14 @@ export default function RustyardGame() {
         Cannon
       </button>
       <div id="dmg" />
+      <div id="tankArcs" aria-hidden="true">
+        <svg viewBox="0 0 360 280" width="360" height="280">
+          <g id="arcHealthGroup" />
+          <g id="arcGaugeGroup" />
+        </svg>
+        <span id="arcHpText">100</span>
+        <span id="arcGaugeText">READY</span>
+      </div>
       <div id="gb" className="p">
         <i />
         <b />
@@ -521,6 +512,13 @@ export default function RustyardGame() {
           </button>
           <button id="sndSetting" type="button">
             Sound: On
+          </button>
+          <button
+            id="openGarageFromSettings"
+            type="button"
+            onClick={handleOpenInMatchGarage}
+          >
+            Garage (3m CD)
           </button>
           <button id="closeSettings" type="button">
             Back
@@ -628,15 +626,6 @@ export default function RustyardGame() {
       <div id="spawnShield" hidden>
         GHOST SHIELD · 2.0s
       </div>
-      <div id="lives" aria-label="Player lives">
-        <span className="life-icon">♥</span>
-        <span className="life-icon">♥</span>
-        <span className="life-icon">♥</span>
-      </div>
-      <div id="life" className="p">
-        <i />
-        <b />
-      </div>
       <canvas id="full" width={600} height={600} hidden />
       <div id="wheel" hidden />
 
@@ -670,11 +659,32 @@ export default function RustyardGame() {
       {phase === "playing" && !inMatchGarage && (
         <button
           type="button"
-          id="inMatchGarageBtn"
-          onClick={handleOpenInMatchGarage}
-          title="Open Military Garage (paused, 3 min swap cooldown)"
+          id="inGameSettingsBtn"
+          onClick={() => {
+            const p = document.getElementById("pause");
+            const sp = document.getElementById("settingsPanel");
+            const cp = document.getElementById("controlPanel");
+            engineRef.current?.setPaused(true);
+            if (p) p.hidden = false;
+            if (sp) sp.hidden = false;
+            if (cp) cp.hidden = true;
+          }}
+          aria-label="Settings"
+          title="Settings"
         >
-          GARAGE
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
         </button>
       )}
 
