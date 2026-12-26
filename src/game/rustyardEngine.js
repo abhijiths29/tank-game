@@ -1236,7 +1236,10 @@ function place(k){
   p.y=baseY+wading;
   q.setFromUnitVectors(up,new V(H(x-1,z)-H(x+1,z),2,H(x,z-1)-H(x,z+1)).normalize());
   const gun=k.t.userData.gun;k.kick=(k.kick||0)*.85;gun.rotation.x=Math.PI/2-(k.el||0);gun.position.z=2.3-k.kick;
-  k.g.quaternion.copy(q.multiply(q2.setFromAxisAngle(up,k.a)));k.g.rotateX(k.lean||0);k.t.rotation.y=k.aim-k.a;
+  k.g.quaternion.copy(q.multiply(q2.setFromAxisAngle(up,k.a)));
+  k.g.rotateX(k.lean||0);
+  if(k.roll)k.g.rotateZ(k.roll);
+  k.t.rotation.y=k.aim-k.a;
   if(k.fbxTurret)k.fbxTurret.rotation.y=k.aim-k.a;
 }
 const hitSolid=(x,z,r)=>solids.find(o=>Math.hypot(x-o.x,z-o.z)<r+o.r);
@@ -1301,13 +1304,22 @@ function move(k,target,dt,steerInput=0){
   }
   k.vel=nv;const dist=nv*dt;
   if(isJeepLean){
-    // Real lateral velocity vector: normal high-grip turn at slow/gentle steer, smooth sideways DRIFT on fast sharp turns!
     const fx=Math.sin(k.a),fz=Math.cos(k.a);
     const rx=Math.cos(k.a),rz=-Math.sin(k.a);
     const prevLat=k.latVel||0;
     const isHandbrakeLat=!!keys.KeyB;
     const isDrifting=(Math.abs(nv)>8.5&&Math.abs(k.wheelSteer||0)>0.52)||(isHandbrakeLat&&Math.abs(nv)>3.5&&Math.abs(k.wheelSteer||0)>0.18);
     k.drifting=isDrifting;
+    // Visible real-world Jeep body roll (leans outward away from the turn under speed & drift!)
+    const targetRoll=Math.max(-0.095,Math.min(0.095,-(k.wheelSteer||0)*Math.abs(nv)*(isDrifting?0.0095:0.0055)));
+    k.rollV=(k.rollV||0)+((targetRoll-(k.roll||0))*42-(k.rollV||0)*10)*dt;
+    k.roll=Math.max(-0.105,Math.min(0.105,(k.roll||0)+k.rollV*dt));
+    // Subtle outside-rear-tire dust puff on hard cornering before full drift
+    if(Math.abs(nv)>6.5&&Math.abs(k.wheelSteer||0)>0.38&&!isDrifting&&Math.random()<0.22){
+      const side=(k.wheelSteer>0?-0.95:0.95);
+      const tx=p.x-fx*1.7+rx*side,tz=p.z-fz*1.7+rz*side;
+      puff(new V(tx,H(tx,tz)+0.2,tz),0xbfb59c,rnd(0.24,0.4),rnd(0.25,0.45),new V(0,rnd(0.3,0.8),0),-0.15,'smoke');
+    }
     // Target lateral slip builds during fast sharp turns or handbrake drifts, snaps back cleanly under normal grip
     const targetLat=isDrifting?-(k.wheelSteer||0)*Math.min(isHandbrakeLat?9.2:7.5,Math.abs(nv)*(isHandbrakeLat?0.58:0.42)):0;
     const latGrip=isDrifting?(isHandbrakeLat?2.0:2.8):9.5;
@@ -1550,6 +1562,16 @@ function initAudio(){
   engNoiseSource=null;engNoiseGain=null;engNoiseFilter=null;
 
   eng={src,tone,rev:0,rpm:0,gear:0,shift:0,gain:0};
+  // Dedicated smooth light inline-4 petrol engine voice strictly for the Jeep (zero diesel buzz/chug!)
+  const jeepOsc1=ac.createOscillator();jeepOsc1.type='triangle';jeepOsc1.frequency.value=56;
+  const jeepOsc2=ac.createOscillator();jeepOsc2.type='sawtooth';jeepOsc2.frequency.value=112;
+  const jeepMix2=ac.createGain();jeepMix2.gain.value=0.18;
+  const jeepFilter=ac.createBiquadFilter();jeepFilter.type='lowpass';jeepFilter.frequency.value=240;jeepFilter.Q.value=0.8;
+  const jeepGain=ac.createGain();jeepGain.gain.value=0;
+  jeepOsc1.connect(jeepFilter);jeepOsc2.connect(jeepMix2);jeepMix2.connect(jeepFilter);
+  jeepFilter.connect(jeepGain);jeepGain.connect(master);
+  jeepOsc1.start();jeepOsc2.start();
+  eng.jeep={osc1:jeepOsc1,osc2:jeepOsc2,filter:jeepFilter,gain:jeepGain,curGain:0};
   // Continuous filtered rain ambience; gain follows weather intensity.
   rainSource=ac.createBufferSource();rainSource.buffer=noise;rainSource.loop=true;rainFilter=ac.createBiquadFilter();rainFilter.type='lowpass';rainFilter.frequency.value=1450;rainGain=ac.createGain();rainGain.gain.value=0;rainSource.connect(rainFilter);rainFilter.connect(rainGain);rainGain.connect(master);rainSource.start();
   // Generate warm smooth brown noise (no harsh white-noise "gas leak" hiss!)
@@ -1722,25 +1744,28 @@ function engine(dt){
   eng.rpm+=(targetRpm-(eng.rpm||0))*Math.min(1,dt*(driving?7.5:6.0));
 
   const isJeep=!!(playerHullSpec&&playerHullSpec.isTruck);
-  if(isJeep&&me){
-    // Sync Jeep engine sound strictly to its real 5-speed gearbox (1->2->3->4->5)
+  if(isJeep&&me&&eng.jeep){
+    // Smooth warm inline-4 petrol Jeep engine synced to the 5-speed gearbox (1->2->3->4->5)
+    engGain.gain.value=0;eng.gain=0;
     const jeepSpds=[4.4,8.0,11.8,15.6,19.2];
     const g=me.jeepGear||0;
     const prevBand=g>0?jeepSpds[g-1]:0;
     const curBand=jeepSpds[g];
     const gearPos=Math.max(0,Math.min(1,(Math.abs(me.vel||0)-prevBand)/Math.max(0.5,curBand-prevBand)));
     const jeepShiftCut=(me.jeepShift||0)>0;
-    const tgtRpm=driving?(jeepShiftCut?0.24:0.28+gearPos*0.70):0;
-    eng.rpm+=(tgtRpm-(eng.rpm||0))*Math.min(1,dt*(driving?8.5:6.0));
-    const rate=1.18+eng.rpm*1.42;
-    const cutoff=420+eng.rpm*760;
-    const targetGain=on?(0.062+eng.rpm*0.062)*(jeepShiftCut?0.52:1):0;
-    eng.gain=(eng.gain||0)+(targetGain-(eng.gain||0))*Math.min(1,dt*8.5);
-    eng.src.playbackRate.value=rate;
-    eng.tone.frequency.value=cutoff;
-    engGain.gain.value=eng.gain;
+    const tgtRpm=driving?(jeepShiftCut?0.26:0.30+gearPos*0.66):0;
+    eng.rpm+=(tgtRpm-(eng.rpm||0))*Math.min(1,dt*(driving?7.5:5.5));
+    const baseHz=56+eng.rpm*92+g*8;
+    const jCutoff=230+eng.rpm*420;
+    const jTargetGain=on?(0.075+eng.rpm*0.075)*(jeepShiftCut?0.62:1):0;
+    eng.jeep.curGain+=(jTargetGain-eng.jeep.curGain)*Math.min(1,dt*8.0);
+    eng.jeep.osc1.frequency.setTargetAtTime(baseHz,ac.currentTime,0.03);
+    eng.jeep.osc2.frequency.setTargetAtTime(baseHz*2.01,ac.currentTime,0.03);
+    eng.jeep.filter.frequency.setTargetAtTime(jCutoff,ac.currentTime,0.04);
+    eng.jeep.gain.gain.value=eng.jeep.curGain;
     return;
   }
+  if(eng.jeep){eng.jeep.curGain*=0.85;eng.jeep.gain.gain.value=eng.jeep.curGain;}
   const rate=0.72+eng.rpm*1.45;
   const cutoff=540+eng.rpm*1380;
   const targetGain=on?(0.12+eng.rpm*0.14)*(shifting?0.62:1):0;
