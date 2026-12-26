@@ -1244,20 +1244,87 @@ function move(k,target,dt,steerInput=0){
   const p=k.g.position;if(inMud(p.x,p.z)&&!onDirtRoad(p.x,p.z))target*=.4;
   const accelM=k===me?playerAccelMult:1;
   const brakeM=k===me?playerBrakeMult:1;
-  const v=k.vel||0,rate=target*v<0?28*brakeM:Math.abs(target)<Math.abs(v)?22*brakeM:6.5*accelM,grip=icy(p.x,p.z)?.55:1;
-  let nv=v+Math.max(-rate*dt,Math.min(rate*dt,target-v))*grip;
-  const accel=dt?(nv-v)/dt:0;
-  if(target||Math.abs(nv)>.3)nv-=Math.max(-.6,Math.min(.6,H(p.x+Math.sin(k.a),p.z+Math.cos(k.a))-H(p.x,p.z)))*3*dt;
+  const v=k.vel||0;
   const isJeepLean=k===me&&playerHullSpec&&playerHullSpec.isTruck;
+  let nv,accel;
   if(isJeepLean){
+    // Real 5-speed Jeep gearbox (1st slow launch -> 2nd -> 3rd -> 4th -> 5th fast cruise)
+    const jeepMaxSpd=[4.4,8.0,11.8,15.6,19.2];
+    const jeepAccel=[8.6,6.7,5.2,4.0,3.1];
+    const spd=Math.abs(v);
+    let gIdx=k.jeepGear||0;
+    k.jeepShift=Math.max(0,(k.jeepShift||0)-dt);
+    // Upshift when hitting top of current gear band (with 0.16s clutch-cut shift pause)
+    if(target>0&&v>=0){
+      if(gIdx<4&&spd>=jeepMaxSpd[gIdx]*0.98){gIdx++;k.jeepShift=0.11;}
+      while(gIdx>0&&spd<jeepMaxSpd[gIdx-1]*0.74)gIdx--;
+    }else if(target<0&&v<=0){
+      gIdx=0;
+    }else if(Math.abs(target)<0.1){
+      while(gIdx>0&&spd<jeepMaxSpd[gIdx-1]*0.82)gIdx--;
+    }
+    k.jeepGear=gIdx;
+    const grip=icy(p.x,p.z)?.55:1;
+    const mudCap=(inMud(p.x,p.z)&&!onDirtRoad(p.x,p.z))?0.48:1;
+    const maxAllowed=target>0?jeepMaxSpd[4]*mudCap:target<0?-7.0*mudCap:0;
+    const effectiveTarget=target===0?0:Math.sign(target)*Math.min(Math.abs(target),Math.abs(maxAllowed));
+    const isHandbrake=!!keys.KeyB;
+    let rate;
+    if(isHandbrake){
+      rate=22;
+    }else if(target*v<0){
+      rate=26*brakeM;
+    }else if(Math.abs(effectiveTarget)<Math.abs(v)){
+      rate=target===0?14:18;
+    }else{
+      // Silky-smooth continuous 5-speed torque curve (no sudden clutch-cut speed stutter!)
+      // Launches briskly in 1st, progressively eases smoothly across 2nd -> 3rd -> 4th -> 5th
+      const spdFrac=Math.max(0,Math.min(1,spd/jeepMaxSpd[4]));
+      const baseAccel=target<0?6.5:(8.4-5.1*Math.pow(spdFrac,0.72));
+      const shiftSoft=k.jeepShift>0?0.88:1.0;
+      rate=baseAccel*shiftSoft*grip;
+    }
+    const brakeGoal=isHandbrake?0:effectiveTarget;
+    nv=v+Math.max(-rate*dt,Math.min(rate*dt,brakeGoal-v));
+    if(target||Math.abs(nv)>.3)nv-=Math.max(-.6,Math.min(.6,H(p.x+Math.sin(k.a),p.z+Math.cos(k.a))-H(p.x,p.z)))*2.4*dt;
+    accel=dt?(nv-v)/dt:0;
     // Light, tightly damped Jeep chassis — no nose-diving into the ground or bouncy spring oscillation!
-    k.lv=(k.lv||0)+((-accel*.0018-(k.lean||0))*36-(k.lv||0)*14)*dt;
-    k.lean=Math.max(-0.022,Math.min(0.022,(k.lean||0)+k.lv*dt));
+    k.lv=(k.lv||0)+((-accel*.0015-(k.lean||0))*36-(k.lv||0)*14)*dt;
+    k.lean=Math.max(-0.02,Math.min(0.02,(k.lean||0)+k.lv*dt));
     if(Math.abs(nv)<0.2&&!target){k.lean*=Math.max(0,1-dt*12);k.lv*=Math.max(0,1-dt*14)}
   }else{
+    const rate=target*v<0?28*brakeM:Math.abs(target)<Math.abs(v)?22*brakeM:6.5*accelM,grip=icy(p.x,p.z)?.55:1;
+    nv=v+Math.max(-rate*dt,Math.min(rate*dt,target-v))*grip;
+    accel=dt?(nv-v)/dt:0;
+    if(target||Math.abs(nv)>.3)nv-=Math.max(-.6,Math.min(.6,H(p.x+Math.sin(k.a),p.z+Math.cos(k.a))-H(p.x,p.z)))*3*dt;
     k.lv=(k.lv||0)+((-accel*.009-(k.lean||0))*55-(k.lv||0)*6)*dt;k.lean=(k.lean||0)+k.lv*dt;
   }
-  k.vel=nv;const dist=nv*dt;p.x+=Math.sin(k.a)*dist;p.z+=Math.cos(k.a)*dist;
+  k.vel=nv;const dist=nv*dt;
+  if(isJeepLean){
+    // Real lateral velocity vector: normal high-grip turn at slow/gentle steer, smooth sideways DRIFT on fast sharp turns!
+    const fx=Math.sin(k.a),fz=Math.cos(k.a);
+    const rx=Math.cos(k.a),rz=-Math.sin(k.a);
+    const prevLat=k.latVel||0;
+    const isHandbrakeLat=!!keys.KeyB;
+    const isDrifting=(Math.abs(nv)>8.5&&Math.abs(k.wheelSteer||0)>0.52)||(isHandbrakeLat&&Math.abs(nv)>3.5&&Math.abs(k.wheelSteer||0)>0.18);
+    k.drifting=isDrifting;
+    // Target lateral slip builds during fast sharp turns or handbrake drifts, snaps back cleanly under normal grip
+    const targetLat=isDrifting?-(k.wheelSteer||0)*Math.min(isHandbrakeLat?9.2:7.5,Math.abs(nv)*(isHandbrakeLat?0.58:0.42)):0;
+    const latGrip=isDrifting?(isHandbrakeLat?2.0:2.8):9.5;
+    k.latVel=prevLat+(targetLat-prevLat)*Math.min(1,dt*latGrip);
+    p.x+=(fx*nv+rx*k.latVel)*dt;
+    p.z+=(fz*nv+rz*k.latVel)*dt;
+    // Subtle rear-tire drift dust plumes when sliding sideways
+    if(isDrifting&&Math.random()<0.45){
+      const rearX=p.x-fx*1.75,rearZ=p.z-fz*1.75;
+      for(const side of [-0.95,0.95]){
+        const tx=rearX+rx*side,tz=rearZ+rz*side;
+        puff(new V(tx,H(tx,tz)+0.22,tz),0xbfb59c,rnd(0.32,0.55),rnd(0.35,0.6),new V(rx*k.latVel*0.2,rnd(0.4,1.1),rz*k.latVel*0.2),-0.2,'smoke');
+      }
+    }
+  }else{
+    p.x+=Math.sin(k.a)*dist;p.z+=Math.cos(k.a)*dist;
+  }
   // Exact tank hull OBB vs solid circle collision (narrow trunk-only trees, rocks, buildings)
   // Uses hullHx/hullHz (strictly hull & tracks, NEVER turret/barrel/branches) and slides along tangents so tanks never stick!
   const hb=k.hitbox||{hx:1.3,hz:2.15,hullHx:1.25,hullHz:2.05,h:2.75,colR:1.65};
@@ -1655,9 +1722,28 @@ function engine(dt){
   eng.rpm+=(targetRpm-(eng.rpm||0))*Math.min(1,dt*(driving?7.5:6.0));
 
   const isJeep=!!(playerHullSpec&&playerHullSpec.isTruck);
-  const rate=isJeep?(1.25+eng.rpm*1.45):(0.72+eng.rpm*1.45);
-  const cutoff=isJeep?(420+eng.rpm*720):(540+eng.rpm*1380);
-  const targetGain=on?(isJeep?(0.065+eng.rpm*0.06):(0.12+eng.rpm*0.14))*(shifting?0.62:1):0;
+  if(isJeep&&me){
+    // Sync Jeep engine sound strictly to its real 5-speed gearbox (1->2->3->4->5)
+    const jeepSpds=[4.4,8.0,11.8,15.6,19.2];
+    const g=me.jeepGear||0;
+    const prevBand=g>0?jeepSpds[g-1]:0;
+    const curBand=jeepSpds[g];
+    const gearPos=Math.max(0,Math.min(1,(Math.abs(me.vel||0)-prevBand)/Math.max(0.5,curBand-prevBand)));
+    const jeepShiftCut=(me.jeepShift||0)>0;
+    const tgtRpm=driving?(jeepShiftCut?0.24:0.28+gearPos*0.70):0;
+    eng.rpm+=(tgtRpm-(eng.rpm||0))*Math.min(1,dt*(driving?8.5:6.0));
+    const rate=1.18+eng.rpm*1.42;
+    const cutoff=420+eng.rpm*760;
+    const targetGain=on?(0.062+eng.rpm*0.062)*(jeepShiftCut?0.52:1):0;
+    eng.gain=(eng.gain||0)+(targetGain-(eng.gain||0))*Math.min(1,dt*8.5);
+    eng.src.playbackRate.value=rate;
+    eng.tone.frequency.value=cutoff;
+    engGain.gain.value=eng.gain;
+    return;
+  }
+  const rate=0.72+eng.rpm*1.45;
+  const cutoff=540+eng.rpm*1380;
+  const targetGain=on?(0.12+eng.rpm*0.14)*(shifting?0.62:1):0;
   eng.gain=(eng.gain||0)+(targetGain-(eng.gain||0))*Math.min(1,dt*8.5);
 
   eng.src.playbackRate.value=rate;
@@ -2624,25 +2710,26 @@ function update(dt){
   if(L&&Math.hypot(L.dx,L.dy)>10&&!navigating){if(Math.abs(L.dy)>8)drive=-L.dy/45;if(Math.abs(L.dx)>8)steer=-L.dx/45}
   const isJeepDrive=!!(playerHullSpec&&playerHullSpec.isTruck);
   if(isJeepDrive){
-    // Real-world Ackermann car/Jeep steering: NO spinning in place!
-    // Front wheels steer up to ~30°, body arcs around the rear axle proportional to forward/reverse speed.
-    me.wheelSteer=(me.wheelSteer||0)+(steer-(me.wheelSteer||0))*Math.min(1,dt*10);
+    // Real-world Ackermann steering with smooth turn rate (never snaps!) + gentle drift oversteer when turning hard at speed
+    me.wheelSteer=(me.wheelSteer||0)+(steer-(me.wheelSteer||0))*Math.min(1,dt*7.5);
     const vNow=me.vel||0;
-    const wheelBase=3.3;
-    const steerAngle=me.wheelSteer*0.56;
+    const wheelBase=3.9;
+    const maxSteerAngle=Math.abs(vNow)>10?0.36:0.44;
+    const steerAngle=me.wheelSteer*maxSteerAngle;
     const prevA=me.a;
-    // Only turn while rolling; reversing naturally flips the turn direction like a real Jeep
-    const omega=Math.abs(vNow)>0.15?(vNow/wheelBase)*Math.tan(steerAngle):0;
+    let omega=Math.abs(vNow)>0.2?(vNow/wheelBase)*Math.tan(steerAngle):0;
+    // Slight controlled tail-out rotation while drifting fast around a sharp corner
+    if(me.drifting)omega*=1.18;
     me.yaw=omega;
     me.a+=omega*dt;
-    // Keep rear axle planted so the front nose swings around the turn instead of spinning from center
-    const rearOff=wheelBase*0.48;
+    // Keep rear axle planted during normal grip turns; allow tail swing during drifts
+    const rearOff=me.drifting?wheelBase*0.26:wheelBase*0.48;
     p.x+=(Math.sin(me.a)-Math.sin(prevA))*rearOff;
     p.z+=(Math.cos(me.a)-Math.cos(prevA))*rearOff;
   }else{
     me.yaw=(me.yaw||0)+(steer*2*playerTurnMult-(me.yaw||0))*Math.min(1,5*dt);me.a+=me.yaw*dt;
   }
-  move(me,drive*11*playerSpeedMult,dt,steer);
+  move(me,keys.KeyB?0:drive*11*playerSpeedMult,dt,steer);
   if(Math.abs(me.vel||0)>.65)crushNearbyBushes(p.x,p.z);
   updateFallenFlowers(dt);
   const cursorChanged=mouseMoved;
