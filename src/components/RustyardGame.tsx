@@ -91,10 +91,21 @@ export default function RustyardGame() {
       const savedHull = window.localStorage.getItem(STORAGE_HULL_ID);
       const savedWeapon = window.localStorage.getItem(STORAGE_WEAPON_INDEX);
       if (savedName) setCallsign(savedName);
-      if (savedHull) setSelectedHullId(savedHull);
+      if (savedHull) {
+        setSelectedHullId(savedHull);
+        const hullSpec = getHullById(savedHull);
+        if (hullSpec.builtInTurret && typeof hullSpec.defaultWeapon === "number") {
+          setSelectedWeapon(hullSpec.defaultWeapon);
+        }
+      }
       if (savedWeapon !== null) {
         const idx = Number(savedWeapon);
-        if (Number.isInteger(idx) && idx >= 0 && idx <= 3) setSelectedWeapon(idx);
+        const hullSpec = savedHull ? getHullById(savedHull) : null;
+        if (hullSpec?.builtInTurret && typeof hullSpec.defaultWeapon === "number") {
+          setSelectedWeapon(hullSpec.defaultWeapon);
+        } else if (Number.isInteger(idx) && idx >= 0 && idx <= 3) {
+          setSelectedWeapon(idx);
+        }
       }
       if (Number.isFinite(savedScore) && savedScore > 0) {
         bestScoreRef.current = savedScore;
@@ -302,17 +313,22 @@ export default function RustyardGame() {
     (hullId: string) => {
       if (hullId === selectedHullId) return;
       if (phase === "playing" && inMatchGarage && cooldownUntil > Date.now()) return;
+      const spec = getHullById(hullId);
+      const nextWeapon =
+        typeof spec.defaultWeapon === "number" ? spec.defaultWeapon : selectedWeapon;
       setSelectedHullId(hullId);
+      setSelectedWeapon(nextWeapon);
       try {
         window.localStorage.setItem(STORAGE_HULL_ID, hullId);
+        window.localStorage.setItem(STORAGE_WEAPON_INDEX, String(nextWeapon));
       } catch {
         // ignore
       }
       if (phase === "playing" && engineRef.current) {
         engineRef.current.applyLoadout({
           hullId,
-          hullColor: getHullById(hullId).color,
-          weaponIndex: selectedWeapon,
+          hullColor: spec.color,
+          weaponIndex: nextWeapon,
         });
         setCooldownUntil(Date.now() + GARAGE_COOLDOWN_MS);
       }
@@ -323,6 +339,7 @@ export default function RustyardGame() {
   const handleSelectWeapon = useCallback(
     (index: number) => {
       if (index === selectedWeapon) return;
+      if (getHullById(selectedHullId).builtInTurret) return;
       if (phase === "playing" && inMatchGarage && cooldownUntil > Date.now()) return;
       setSelectedWeapon(index);
       try {

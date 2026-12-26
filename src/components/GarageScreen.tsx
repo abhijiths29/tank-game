@@ -15,9 +15,26 @@ interface GarageScreenProps {
   cooldownSecs?: number;
 }
 
-function TankLogo({ fill, trim }: { fill: string; trim: string }) {
+function TankLogo({ fill, trim, isTruck }: { fill: string; trim: string; isTruck?: boolean }) {
+  if (isTruck) {
+    return (
+      <svg viewBox="0 0 64 36" width="54" height="30" className="grg-svg" aria-hidden="true">
+        <rect x="8" y="16" width="46" height="9" rx="2" fill={fill} stroke="#14110f" strokeWidth="2.1" />
+        <polygon points="30,16 34,8 46,8 50,16" fill={fill} stroke="#14110f" strokeWidth="2.1" strokeLinejoin="round" />
+        <rect x="17" y="9" width="6" height="7" rx="1" fill={trim} stroke="#14110f" strokeWidth="1.6" />
+        <rect x="12" y="5" width="16" height="5" rx="2" fill="#2d312c" stroke="#14110f" strokeWidth="1.6" />
+        <rect x="26" y="6" width="14" height="2.6" rx="1" fill="#8b8f82" stroke="#14110f" strokeWidth="1" />
+        {[18, 45].map((cx) => (
+          <g key={cx}>
+            <circle cx={cx} cy="26" r="6.2" fill="#26282a" stroke="#14110f" strokeWidth="2" />
+            <circle cx={cx} cy="26" r="2.6" fill="#9ea399" stroke="#14110f" strokeWidth="1.2" />
+          </g>
+        ))}
+      </svg>
+    );
+  }
   return (
-    <svg viewBox="0 0 64 36" width="60" height="34" className="grg-svg" aria-hidden="true">
+    <svg viewBox="0 0 64 36" width="54" height="30" className="grg-svg" aria-hidden="true">
       <rect x="34" y="9" width="24" height="4" rx="1.5" fill={trim} stroke="#14110f" strokeWidth="2" />
       <rect x="19" y="6" width="22" height="9" rx="3" fill={fill} stroke="#14110f" strokeWidth="2.2" />
       <polygon
@@ -102,6 +119,7 @@ export default function GarageScreen({
   const activeTurret = TURRET_DESIGNS.find((t) => t.index === selectedWeapon) ?? TURRET_DESIGNS[0];
   const activeWeapon = list.find((w) => w.index === selectedWeapon) ?? list[0];
   const locked = inMatch && cooldownSecs > 0;
+  const turretBuiltIn = !!activeHull.builtInTurret;
   const mm = String(Math.floor(cooldownSecs / 60)).padStart(2, "0");
   const ss = String(cooldownSecs % 60).padStart(2, "0");
 
@@ -122,7 +140,7 @@ export default function GarageScreen({
           <div className="grg-loadout-pill">
             <span>{activeHull.name.toUpperCase()}</span>
             <b>·</b>
-            <strong>{activeTurret.name.toUpperCase()}</strong>
+            <strong>{turretBuiltIn ? "VIPER MG" : activeTurret.name.toUpperCase()}</strong>
             <small>HP {activeHull.stats.maxHp} · DMG {activeWeapon.damage}</small>
           </div>
           {inMatch ? (
@@ -148,7 +166,7 @@ export default function GarageScreen({
       {/* Bottom Visual Selector Dock — Tanks & Turrets side by side */}
       <footer className="grg-dock">
         <section className="grg-group">
-          <div className="grg-group-label">TANK HULLS</div>
+          <div className="grg-group-label">VEHICLES</div>
           <div className="grg-strip">
             {TANK_HULLS.map((hull) => {
               const active = hull.id === selectedHullId;
@@ -162,10 +180,10 @@ export default function GarageScreen({
                   className={`grg-card ${active ? "active" : ""} ${disabled ? "locked" : ""}`}
                   onClick={() => onSelectHull(hull.id)}
                 >
-                  <TankLogo fill={hull.swatch} trim={trimHex} />
+                  <TankLogo fill={hull.swatch} trim={trimHex} isTruck={!!hull.isTruck} />
                   <strong>{hull.name}</strong>
                   <small>
-                    HP {hull.stats.maxHp} · {Math.round(hull.stats.speedMult * 100)}% SPD
+                    {hull.stats.weightTons}t · {Math.round(hull.stats.speedMult * 100)}% SPD
                   </small>
                 </button>
               );
@@ -176,12 +194,14 @@ export default function GarageScreen({
         <div className="grg-divider" aria-hidden="true" />
 
         <section className="grg-group">
-          <div className="grg-group-label">TURRETS (1 PER MATCH)</div>
+          <div className="grg-group-label">
+            {turretBuiltIn ? "TURRET (BUILT-IN · LOCKED)" : "TURRETS (1 PER MATCH)"}
+          </div>
           <div className="grg-strip">
             {list.map((weapon) => {
               const design = TURRET_DESIGNS.find((d) => d.index === weapon.index);
               const active = weapon.index === selectedWeapon;
-              const disabled = locked && !active;
+              const disabled = (locked || turretBuiltIn) && !active;
               return (
                 <button
                   key={weapon.index}
@@ -191,8 +211,14 @@ export default function GarageScreen({
                   onClick={() => onSelectWeapon(weapon.index)}
                 >
                   <TurretLogo index={weapon.index} />
-                  <strong>{weapon.name}</strong>
-                  <small>{design ? design.designName : `DMG ${weapon.damage}`}</small>
+                  <strong>{turretBuiltIn && active ? "Viper MG" : weapon.name}</strong>
+                  <small>
+                    {turretBuiltIn && active
+                      ? "Built-in"
+                      : design
+                        ? design.designName
+                        : `DMG ${weapon.damage}`}
+                  </small>
                 </button>
               );
             })}

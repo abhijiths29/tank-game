@@ -590,11 +590,15 @@ export function mountGarageScene(host, initialLoadout = {}) {
     const seq = ++swapSeq;
     const spec = getHullById(hullId);
     if (spec.fbx) {
-      const fbxData = await loadFbxTank(spec.fbx, spec.targetLength);
+      const fbxData = await loadFbxTank(spec.fbx, spec.targetLength, {
+        textureFile: spec.texture,
+        isTruck: spec.isTruck,
+        turretGlb: spec.turretGlb,
+      });
       if (disposed || seq !== swapSeq) return;
       const rotY = tankObj?.t?.rotation?.y || 0;
       pivot.remove(tankObj.g);
-      // Build custom Rustyard turret in matching panzer-grey hull color & mount on FBX hull!
+      // Build custom Rustyard turret in matching hull color (or mount Viper GLB turret for Technical 4x4)
       const custom = buildShowcaseTank(spec.color, weaponIndex);
       custom.g.children.slice().forEach((c) => {
         if (c !== custom.t) custom.g.remove(c);
@@ -603,6 +607,13 @@ export function mountGarageScene(host, initialLoadout = {}) {
       if (fbxData.turretMount) {
         custom.t.position.set(fbxData.turretMount.x, fbxData.turretMount.y, fbxData.turretMount.z);
       }
+      if (fbxData.turretGlbModel) {
+        custom.t.children.forEach((c) => {
+          c.visible = false;
+        });
+        custom.t.add(fbxData.turretGlbModel);
+      }
+      custom.t.scale.setScalar(spec.turretScale || 1);
       custom.g.position.set(0, 0.05, 0);
       custom.t.rotation.y = rotY;
       pivot.add(custom.g);

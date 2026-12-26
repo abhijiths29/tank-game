@@ -1104,10 +1104,14 @@ function tank(color,x,z,isPlayer=false,weaponIndex=0){
     for(let i=0;i<trackLinks;i++){
       const d=i*pathTotal/trackLinks,p=sampleTrack(d),shade=i%4===0?0x666b60:0x4b5048;
       const shoeLength=pathTotal/trackLinks*.94;
-      const link=B(.60,.105,shoeLength,shade,trackX,p.y,p.z,g);link.rotation.x=p.angle;
-      const grouser=B(.54,.045,shoeLength*.30,0x858a7c,trackX,p.y+.073,p.z,g);grouser.rotation.x=p.angle;
-      const guide=B(.10,.09,.10,0x343a33,trackX-s*.20,p.y-.005,p.z,g);guide.rotation.x=p.angle;
-      links.push({link,grouser,guide,d});
+      const link=B(.60,.105,shoeLength,0x343832,trackX,p.y,p.z,g);link.rotation.x=p.angle;
+      // Staggered off-road grip cleat pad (alternates left/right chevron lugs instead of plain straight bars)
+      const gripSide=i%2===0?-0.13:0.13;
+      const grouser=B(.24,.052,shoeLength*.54,0x6e7366,trackX+gripSide,p.y+.072,p.z,g);
+      grouser.rotation.x=p.angle;
+      grouser.rotation.y=gripSide>0?0.24:-0.24;
+      const guide=B(.10,.09,.10,0x2a2f29,trackX-s*.20,p.y-.005,p.z,g);guide.rotation.x=p.angle;
+      links.push({link,grouser,guide,d,gripSide});
     }
     tracks.push({links,x:trackX,centerY:trackCenterY,radius:trackRadius,halfLength:trackHalfLength,pathTotal,sampleTrack,phase:0,side:s});
     B(.75,.1,4.3,color,s*.92,1.12,0,g);B(.5,.25,.9,color,s*.92,1.3,-1.2,g);
@@ -1236,13 +1240,23 @@ function place(k){
   if(k.fbxTurret)k.fbxTurret.rotation.y=k.aim-k.a;
 }
 const hitSolid=(x,z,r)=>solids.find(o=>Math.hypot(x-o.x,z-o.z)<r+o.r);
-function move(k,target,dt){
+function move(k,target,dt,steerInput=0){
   const p=k.g.position;if(inMud(p.x,p.z)&&!onDirtRoad(p.x,p.z))target*=.4;
-  const v=k.vel||0,rate=target*v<0?28:Math.abs(target)<Math.abs(v)?22:6.5,grip=icy(p.x,p.z)?.55:1;
+  const accelM=k===me?playerAccelMult:1;
+  const brakeM=k===me?playerBrakeMult:1;
+  const v=k.vel||0,rate=target*v<0?28*brakeM:Math.abs(target)<Math.abs(v)?22*brakeM:6.5*accelM,grip=icy(p.x,p.z)?.55:1;
   let nv=v+Math.max(-rate*dt,Math.min(rate*dt,target-v))*grip;
   const accel=dt?(nv-v)/dt:0;
   if(target||Math.abs(nv)>.3)nv-=Math.max(-.6,Math.min(.6,H(p.x+Math.sin(k.a),p.z+Math.cos(k.a))-H(p.x,p.z)))*3*dt;
-  k.lv=(k.lv||0)+((-accel*.009-(k.lean||0))*55-(k.lv||0)*6)*dt;k.lean=(k.lean||0)+k.lv*dt;
+  const isJeepLean=k===me&&playerHullSpec&&playerHullSpec.isTruck;
+  if(isJeepLean){
+    // Light, tightly damped Jeep chassis — no nose-diving into the ground or bouncy spring oscillation!
+    k.lv=(k.lv||0)+((-accel*.0018-(k.lean||0))*36-(k.lv||0)*14)*dt;
+    k.lean=Math.max(-0.022,Math.min(0.022,(k.lean||0)+k.lv*dt));
+    if(Math.abs(nv)<0.2&&!target){k.lean*=Math.max(0,1-dt*12);k.lv*=Math.max(0,1-dt*14)}
+  }else{
+    k.lv=(k.lv||0)+((-accel*.009-(k.lean||0))*55-(k.lv||0)*6)*dt;k.lean=(k.lean||0)+k.lv*dt;
+  }
   k.vel=nv;const dist=nv*dt;p.x+=Math.sin(k.a)*dist;p.z+=Math.cos(k.a)*dist;
   // Exact tank hull OBB vs solid circle collision (narrow trunk-only trees, rocks, buildings)
   // Uses hullHx/hullHz (strictly hull & tracks, NEVER turret/barrel/branches) and slides along tangents so tanks never stick!
@@ -1293,11 +1307,17 @@ function move(k,target,dt){
   }
   p.x=Math.max(4-HALF,Math.min(HALF-4,p.x));p.z=Math.max(4-HALF,Math.min(HALF-4,p.z));
   k.wheels.forEach(w=>w.rotateY(-dist/.38));
-  // Spin FBX road wheels smoothly around their centered axle pivots and roll the original track tread shader
-  if(k.fbxWheels){for(const wp of k.fbxWheels)wp.pivot.rotation.x+=dist/wp.radius}
+  // Smooth front-wheel left/right steering & rolling motion for Jeep/FBX wheels
+  if(k.fbxWheels){
+    k.wheelSteer=(k.wheelSteer||0)+(steerInput-(k.wheelSteer||0))*Math.min(1,dt*10);
+    for(const wp of k.fbxWheels){
+      wp.pivot.rotation.x+=dist/wp.radius;
+      if(wp.steerPivot)wp.steerPivot.rotation.y=k.wheelSteer*0.42;
+    }
+  }
   if(k.fbxTrackUniforms){for(const u of k.fbxTrackUniforms)u.uTrackPhase.value+=dist}
   // Move each steel shoe by equal distance along the closed tread path.
-  for(const track of k.tracks||[]){track.phase+=dist;for(const item of track.links){const p=track.sampleTrack(item.d+track.phase);item.link.position.set(track.x,p.y,p.z);item.link.rotation.x=p.angle;item.grouser.position.set(track.x,p.y+.073,p.z);item.grouser.rotation.x=p.angle;item.guide.position.set(track.x-track.side*.23,p.y-.005,p.z);item.guide.rotation.x=p.angle}}
+  for(const track of k.tracks||[]){track.phase+=dist;for(const item of track.links){const p=track.sampleTrack(item.d+track.phase);item.link.position.set(track.x,p.y,p.z);item.link.rotation.x=p.angle;item.grouser.position.set(track.x+(item.gripSide||0),p.y+.072,p.z);item.grouser.rotation.x=p.angle;item.guide.position.set(track.x-track.side*.23,p.y-.005,p.z);item.guide.rotation.x=p.angle}}
   if(!o)leaveTracks(k,dist);
   if(o){if(maxDirect>0.35){k.vel*=(1-maxDirect*0.4);if(Math.abs(nv)>.9)tankCrash(Math.min(1,Math.abs(nv)/5))}}return!!o
 }
@@ -1337,8 +1357,8 @@ document.documentElement.classList.toggle('is-touch-device',isMobileOrIPad);
 let playerHullId=(callbacks.initialOptions&&callbacks.initialOptions.hullId)||'mk4-olive';
 let playerHullSpec=getHullById(playerHullId);
 let playerHullColor=(callbacks.initialOptions&&typeof callbacks.initialOptions.hullColor==='number')?callbacks.initialOptions.hullColor:playerHullSpec.color;
-let playerMaxHp=playerHullSpec.stats.maxHp,playerSpeedMult=playerHullSpec.stats.speedMult,playerTurnMult=playerHullSpec.stats.turnMult;
-let lockedWeapon=(callbacks.initialOptions&&typeof callbacks.initialOptions.weaponIndex==='number')?callbacks.initialOptions.weaponIndex:0;
+let playerMaxHp=playerHullSpec.stats.maxHp,playerSpeedMult=playerHullSpec.stats.speedMult,playerTurnMult=playerHullSpec.stats.turnMult,playerAccelMult=playerHullSpec.stats.accelMult||1,playerBrakeMult=playerHullSpec.stats.brakeMult||1;
+let lockedWeapon=playerHullSpec.builtInTurret?(playerHullSpec.defaultWeapon??1):((callbacks.initialOptions&&typeof callbacks.initialOptions.weaponIndex==='number')?callbacks.initialOptions.weaponIndex:0);
 let _fbxSwapSeq=0;
 function measureTankHitbox(k){
   if(!k||!k.g)return;
@@ -1384,7 +1404,7 @@ function applyPlayerHullVisual(k,hullId){
   const spec=getHullById(hullId);
   if(!k||!spec.fbx)return;
   const seq=++_fbxSwapSeq;
-  loadFbxTank(spec.fbx,spec.targetLength).then(data=>{
+  loadFbxTank(spec.fbx,spec.targetLength,{textureFile:spec.texture,isTruck:spec.isTruck,turretGlb:spec.turretGlb}).then(data=>{
     if(!k||!k.g||seq!==_fbxSwapSeq||k!==me)return;
     // Remove previous procedural hull meshes while keeping k.t + k.t.userData.gun (our custom turret!)
     k.g.children.slice().forEach(c=>{if(c!==k.t)k.g.remove(c)});
@@ -1392,6 +1412,13 @@ function applyPlayerHullVisual(k,hullId){
     if(data.turretMount){
       k.t.position.set(data.turretMount.x,data.turretMount.y,data.turretMount.z);
     }
+    if(data.turretGlbModel){
+      // Mount the Viper GLB turret on Technical 4x4 while keeping k.t.userData.gun as hidden muzzle reference
+      k.t.children.forEach(c=>{if(c.userData?.viperTurret)k.t.remove(c);else c.visible=false});
+      data.turretGlbModel.userData.viperTurret=true;
+      k.t.add(data.turretGlbModel);
+    }
+    k.t.scale.setScalar(spec.turretScale||1);
     k.fbxTurret=null;
     k.fbxWheels=data.wheelPivots||null;
     k.fbxTrackUniforms=data.trackUniforms||null;
@@ -1627,9 +1654,10 @@ function engine(dt){
     : 0;
   eng.rpm+=(targetRpm-(eng.rpm||0))*Math.min(1,dt*(driving?7.5:6.0));
 
-  const rate=0.72+eng.rpm*1.45;
-  const cutoff=540+eng.rpm*1380;
-  const targetGain=on?(0.12+eng.rpm*0.14)*(shifting?0.62:1):0;
+  const isJeep=!!(playerHullSpec&&playerHullSpec.isTruck);
+  const rate=isJeep?(1.25+eng.rpm*1.45):(0.72+eng.rpm*1.45);
+  const cutoff=isJeep?(420+eng.rpm*720):(540+eng.rpm*1380);
+  const targetGain=on?(isJeep?(0.065+eng.rpm*0.06):(0.12+eng.rpm*0.14))*(shifting?0.62:1):0;
   eng.gain=(eng.gain||0)+(targetGain-(eng.gain||0))*Math.min(1,dt*8.5);
 
   eng.src.playbackRate.value=rate;
@@ -1680,15 +1708,15 @@ function impact(p,o,mine,k,from){
   else if(k){if(!mine)showHit(from);hurt(k,o.dmg)}
 }
 function fire(k,mine,target=null,fan=0,homing=false){
-  if(k.cool>0)return;const o=mine?W[w]:{g:22,drag:.15,cool:2.2,dmg:9,speed:40,c:0xff3b20,s:.22,life:2.5};k.cool=k.max=o.cool;
+  if(k.cool>0)return;const isViperJeep=mine&&playerHullSpec&&playerHullSpec.isTruck;const o=mine?W[w]:{g:22,drag:.15,cool:2.2,dmg:9,speed:40,c:0xff3b20,s:.22,life:2.5};k.cool=k.max=isViperJeep?0.075:o.cool;
   // Fire along the barrel's real 3D world-space axis. This respects hull yaw,
   // turret rotation and barrel elevation instead of calculating an unrelated
   // horizontal/ballistic direction from the tank's aim angle.
   k.g.updateMatrixWorld(true);
   const muzzle=k.t.userData.gun;
-  // Twin-barrel Machine Gun alternates: 1st shot RIGHT barrel (+0.26), 2nd shot LEFT barrel (-0.26), etc.
-  const mgOffsetX=(mine&&w===1)?(k._mgSide=k._mgSide===0.26?-0.26:0.26):0;
-  const muzzleY=(mine&&w===1)?1.44:1.55;
+  // Jeep Viper MG fires from its SINGLE center barrel; tank MG alternates RIGHT (+0.26) / LEFT (-0.26)
+  const mgOffsetX=(mine&&w===1&&!isViperJeep)?(k._mgSide=k._mgSide===0.26?-0.26:0.26):0;
+  const muzzleY=isViperJeep?1.65:(mine&&w===1)?1.44:1.55;
   const start=muzzle.localToWorld(new V(mgOffsetX,muzzleY,0)).clone();
   const axisPoint=muzzle.localToWorld(new V(mgOffsetX,muzzleY+1.0,0)).clone();
   const barrelDir=axisPoint.sub(start).normalize();
@@ -1956,6 +1984,7 @@ function start(){
   respawnTimer=0;respawning=false;spawnShieldTimer=0;spawnGhostBlink=0;$('spawnShield').hidden=true;updateLives();
   const mt=$('matchTimer');if(mt){mt.textContent='10:00';mt.classList.remove('urgent');}
   clearWorldEntities();
+  if(playerHullSpec.builtInTurret){lockedWeapon=playerHullSpec.defaultWeapon??1;w=lockedWeapon;}
   me=tank(playerHullColor,0,0,true,lockedWeapon);me.hp=playerMaxHp;me.maxHp=playerMaxHp;applyPlayerHullVisual(me,playerHullId);lastPos.copy(me.g.position);if(eng){eng.rev=0;eng.rpm=0;eng.gear=0;eng.shift=0}camYaw=0;manual=false;mouseTarget=null;me.aim=0;me.aimVelocity=0;me.cameraVelocity=0;score=0;wave=1;heat=charge=missileHold=0;railCharging=false;_hudTimer=0;_lastInfoText='';_lastHp=-1;missileWasHeld=missileSalvoDone=false;missileLock=null;missileQueue=0;missileQueueTimer=0;missileQueueTarget=null;missileQueueIndex=0;hot=paused=false;$('pause').hidden=true;
   document.body.classList.remove('in-lobby');
   spawn();playing=true;
@@ -2593,8 +2622,27 @@ function update(dt){
   const L=sticks.l,Rr=sticks.r,p=me.g.position;
   if(navigating&&waypoint){const dx=waypoint.x-p.x,dz=waypoint.z-p.z,dist=Math.hypot(dx,dz);if(dist<4){navigating=false;me.vel=0}else{const desired=Math.atan2(dx,dz);me.a=turn(me.a,desired,2.4*dt);drive=dist>7?1:.45;steer=0}}
   if(L&&Math.hypot(L.dx,L.dy)>10&&!navigating){if(Math.abs(L.dy)>8)drive=-L.dy/45;if(Math.abs(L.dx)>8)steer=-L.dx/45}
-  me.yaw=(me.yaw||0)+(steer*2*playerTurnMult-(me.yaw||0))*Math.min(1,5*dt);me.a+=me.yaw*dt;
-  move(me,drive*11*playerSpeedMult,dt);
+  const isJeepDrive=!!(playerHullSpec&&playerHullSpec.isTruck);
+  if(isJeepDrive){
+    // Real-world Ackermann car/Jeep steering: NO spinning in place!
+    // Front wheels steer up to ~30°, body arcs around the rear axle proportional to forward/reverse speed.
+    me.wheelSteer=(me.wheelSteer||0)+(steer-(me.wheelSteer||0))*Math.min(1,dt*10);
+    const vNow=me.vel||0;
+    const wheelBase=3.3;
+    const steerAngle=me.wheelSteer*0.56;
+    const prevA=me.a;
+    // Only turn while rolling; reversing naturally flips the turn direction like a real Jeep
+    const omega=Math.abs(vNow)>0.15?(vNow/wheelBase)*Math.tan(steerAngle):0;
+    me.yaw=omega;
+    me.a+=omega*dt;
+    // Keep rear axle planted so the front nose swings around the turn instead of spinning from center
+    const rearOff=wheelBase*0.48;
+    p.x+=(Math.sin(me.a)-Math.sin(prevA))*rearOff;
+    p.z+=(Math.cos(me.a)-Math.cos(prevA))*rearOff;
+  }else{
+    me.yaw=(me.yaw||0)+(steer*2*playerTurnMult-(me.yaw||0))*Math.min(1,5*dt);me.a+=me.yaw*dt;
+  }
+  move(me,drive*11*playerSpeedMult,dt,steer);
   if(Math.abs(me.vel||0)>.65)crushNearbyBushes(p.x,p.z);
   updateFallenFlowers(dt);
   const cursorChanged=mouseMoved;
@@ -2904,7 +2952,12 @@ _interval(()=>{
       playerMaxHp = spec.stats.maxHp;
       playerSpeedMult = spec.stats.speedMult;
       playerTurnMult = spec.stats.turnMult;
-      if (typeof weaponIndex === 'number') {
+      playerAccelMult = spec.stats.accelMult || 1;
+      playerBrakeMult = spec.stats.brakeMult || 1;
+      if (spec.builtInTurret) {
+        lockedWeapon = spec.defaultWeapon ?? 1;
+        pick(lockedWeapon);
+      } else if (typeof weaponIndex === 'number') {
         lockedWeapon = weaponIndex;
         pick(lockedWeapon);
       }
